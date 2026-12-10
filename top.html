@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ranglijst</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+<script src="xp.js"></script>
+<style>
+  body { margin:0; padding:12px; background:transparent; font-family:'Oswald','Arial Narrow',sans-serif; font-weight:600; color:#302010; }
+  .box { transition: opacity .6s ease, transform .6s ease; max-width:420px; background:#f8f8d8; border:4px solid #302010; border-radius:10px; padding:14px 16px;
+    box-shadow: inset -4px -4px 0 #b8b070, inset 4px 4px 0 #fff, 0 6px 12px rgba(0,0,0,.5); }
+  .box.off { opacity:0; transform: translateY(-14px); }
+  h1 { font-size:26px; margin:0 0 6px; color:#3730a3; letter-spacing:.04em; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:28px; font-weight:700; padding:6px 0; border-top:2px solid rgba(48,32,16,.18); }
+  .row .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .row .lvl { font-size:22px; white-space:nowrap; color:#302010; }
+  .row .xp { white-space:nowrap; color:#7c2d12; font-size:24px; }
+  .last { display:flex; align-items:center; gap:12px; margin-top:6px; padding-top:8px; border-top:2px solid rgba(48,32,16,.18); }
+  .last img { width:72px; height:72px; object-fit:contain; flex:none; }
+  .last .lbl { font-size:18px; color:#7c2d12; margin-bottom:2px; letter-spacing:.04em; }
+  .last .nm { font-size:30px; font-weight:700; line-height:1.1; }
+  .last .by { font-size:24px; color:#3730a3; font-weight:700; }
+  @keyframes flash { 0% { background:#fde68a; } 100% { background:transparent; } }
+  .flash { animation: flash 2s ease-out; }
+  .foot { margin-top:8px; font-size:20px; color:#302010; }
+  #err { margin-top:6px; font-size:16px; color:#b91c1c; }
+</style>
+</head>
+<body>
+<div class="box" id="box">
+  <h1>RANGLIJST</h1>
+  <div id="rows"></div>
+  <div id="last"></div>
+  <div class="foot" id="foot">Laden…</div>
+  <div id="err"></div>
+</div>
+<script>
+  // Dit blok staat standaard altijd in beeld en ververst elke 5 seconden (direct als de overlay in dezelfde browser draait).
+  // Opties (zet ze VOOR de #cfg=… in de link):
+  //   ?popup=1    alleen na een vangst in beeld laten komen
+  //   ?sec=30     bij popup: hoe lang het in beeld blijft (seconden, standaard 20)
+  //   ?n=5        aantal regels in de top (standaard 3)
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const readLS = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+  const DK = 'pkmnDexViewer';
+  const b64dec = b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0)));
+  (() => { // instellingen uit een gekopieerde link overnemen en uit de adresbalk halen
+    const h = new URLSearchParams(location.hash.slice(1)).get('cfg'); if (!h) return;
+    try { const o = JSON.parse(b64dec(h.replace(/-/g, '+').replace(/_/g, '/'))); localStorage.setItem(DK, JSON.stringify({ ghRepo: o.ghRepo, ghToken: o.ghToken })); } catch {}
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
+  const ov = readLS('pkmnCatchOverlay');
+  const conf = { ghRepo: ov.ghRepo, ghToken: ov.ghToken, ...readLS(DK) };
+  const params = new URLSearchParams(location.search);
+  const N = Math.max(1, Math.min(10, parseInt(params.get('n'), 10) || 3));
+  const SEC = Math.max(3, parseInt(params.get('sec'), 10) || 20);
+  const ALWAYS = params.get('popup') !== '1';
+  const normRepo = v => { v = (v || '').trim().replace(/^https?:\/\//, ''); const m = v.match(/^([\w.-]+)\.github\.io\/([\w.-]+)/i);
+    return m ? m[1] + '/' + m[2] : v.replace(/^github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '').split('/').slice(0, 2).join('/'); };
+  const ghFetch = (path, extra = {}) => fetch(`https://api.github.com/repos/${normRepo(conf.ghRepo)}${path ? '/' + path : ''}${path.includes('?') ? '&' : '?'}_=${Date.now()}`, {
+    headers: { Authorization: 'Bearer ' + conf.ghToken, Accept: 'application/vnd.github+json', ...extra } });
+  const etagCache = new Map(); // bestand → { etag, data }. Een ongewijzigd bestand (304) telt niet mee voor de GitHub-limiet en is veel lichter.
+  async function ghRead(file) {
+    const c = etagCache.get(file);
+    const r = await ghFetch('contents/' + file, c ? { 'If-None-Match': c.etag } : {});
+    if (r.status === 304 && c) return c.data;
+    if (r.status === 404) return [];
+    if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub-limiet bereikt, even wachten');
+    if (r.status === 401) throw new Error('token ongeldig of verlopen');
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    const j = await r.json(); let b64 = j.content;
+    if (!b64 || j.encoding === 'none') { const br = await ghFetch('git/blobs/' + j.sha); if (!br.ok) throw new Error('GitHub ' + br.status); b64 = (await br.json()).content; }
+    const data = JSON.parse(b64dec(b64)), etag = r.headers.get('ETag');
+    if (etag) etagCache.set(file, { etag, data });
+    return data;
+  }
+
+  let list = [], throwsAll = [], profiles = {}, seen = new Set(), first = true, hideTimer = null;
+  const nice = n => n.toLowerCase().replace(/\b\w/g, m => m.toUpperCase());
+
+  function render() {
+    const rows = [...XPSYS.stats(throwsAll).values()].sort((a, b) => b.xp - a.xp || b.catches - a.catches).slice(0, N);
+    $('rows').innerHTML = rows.map((o, i) => `<div class="row"><span class="nm">${i + 1}. ${XPSYS.buddyHTML(profiles, o)}${esc(o.user)}</span><span class="lvl">${XPSYS.labelHTML(o)}</span></div>`).join('')
+      || '<div class="row"><span class="nm">Nog geen worpen</span></div>';
+    const species = new Set(list.map(e => e.id)).size, shiny = list.filter(e => e.shiny).length;
+    $('foot').textContent = `POKÉDEX ${species}/1025 · SHINY ${shiny}`;
+    const last = list.length ? list.reduce((a, b) => (b.t > a.t ? b : a)) : null;
+    $('last').innerHTML = last ? `<div class="last"><img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${last.shiny ? 'shiny/' : ''}${last.id}.png" alt="" onerror="this.onerror=null;this.src='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${last.shiny ? 'shiny/' : ''}${last.id}.png'">
+      <div><div class="lbl">LAATSTE VANGST</div><div class="nm">${esc(nice(last.name))}${last.shiny ? ' (shiny)' : ''}</div><div class="by">${esc(last.user)}</div></div></div>` : '';
+  }
+
+  function show() {
+    if (ALWAYS) { const l = $('last'); l.classList.remove('flash'); void l.offsetWidth; l.classList.add('flash'); return; } // vaste weergave: nieuwe vangst kort laten oplichten
+    const b = $('box'); b.classList.remove('off');
+    clearTimeout(hideTimer); hideTimer = setTimeout(() => b.classList.add('off'), SEC * 1000);
+  }
+
+  async function load() {
+    if (!conf.ghRepo || !conf.ghToken) { $('err').textContent = 'Geen repo/token ingesteld: gebruik de link uit de overlay.'; return; }
+    try {
+      const [fresh, th, pr] = await Promise.all([ghRead('catches.json'), ghRead('throws.json').catch(() => throwsAll), ghRead('profiles.json').catch(() => profiles)]);
+      profiles = Array.isArray(pr) ? {} : pr; // buddy's (leeg als het bestand er nog niet is)
+      const news = fresh.filter(e => !seen.has(e.k));
+      fresh.forEach(e => seen.add(e.k));
+      list = fresh; throwsAll = th; render(); $('err').textContent = '';
+      if (!first && news.length) show(); // nieuwe vangst(en) sinds de vorige controle
+      first = false;
+    } catch (e) { $('err').textContent = 'Fout: ' + e.message; }
+  }
+
+  // Directe melding vanuit de overlay als beide in dezelfde browser (bijv. OBS) draaien; anders pakt de controle hieronder het binnen ±5 s op.
+  if ('BroadcastChannel' in window) new BroadcastChannel('pkmn-catch').onmessage = ev => {
+    const e = ev.data; if (!e || !e.k || seen.has(e.k)) return;
+    seen.add(e.k); list = list.concat(e); render(); show();
+  };
+
+  if (!ALWAYS) $('box').classList.add('off');
+  load(); setInterval(load, 5000);
+</script>
+</body>
+</html>

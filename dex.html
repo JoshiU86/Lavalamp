@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Community Pokédex</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="xp.js"></script>
+<style>
+  .silh { filter: brightness(0); opacity: .25; }
+  .card { background:#16161d; border:1px solid #2a2a36; border-radius:8px; }
+  .tab.on { background:#4f46e5; color:#fff; }
+  .inp { background:#0a0a0e; border:1px solid #444; border-radius:6px; padding:6px 8px; color:#fff; }
+  dialog { background:#16161d; color:#f3f4f6; border:1px solid #444; border-radius:10px; max-width:28rem; width:92%; }
+  dialog::backdrop { background:rgba(0,0,0,.7); }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+<div class="max-w-6xl mx-auto p-4">
+  <header class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <div>
+      <h1 class="text-xl font-bold text-yellow-400">Community Pokédex</h1>
+      <div id="stats" class="text-sm text-gray-400"></div>
+    </div>
+    <div class="flex items-center gap-2 text-sm">
+      <span id="msg" class="text-gray-500"></span>
+      <button onclick="load()" class="px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700">Vernieuwen</button>
+      <button onclick="$('login').classList.toggle('hidden')" class="px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700">Instellingen</button>
+    </div>
+  </header>
+
+  <section id="login" class="hidden card p-4 mb-4 space-y-2 text-sm">
+    <p class="text-gray-400">Dit is een privé-dex: de gegevens staan in een privé GitHub-repo. Vul de repo en een token in. Met leesrechten kun je alles bekijken; om buddy's te kiezen is Contents: read and write nodig (in dezelfde browser als de overlay gaat dat automatisch). Beide blijven alleen in deze browser.</p>
+    <input id="repo" placeholder="jouwnaam/pokedex-data" class="inp w-full">
+    <input id="token" type="password" placeholder="Token (Contents: read and write)" class="inp w-full">
+    <button onclick="saveConf()" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 font-bold">Opslaan en laden</button>
+  </section>
+
+  <nav class="flex flex-wrap gap-2 mb-3 text-sm">
+    <button class="tab px-3 py-1.5 rounded bg-gray-800 on" data-t="dex">Pokédex</button>
+    <button class="tab px-3 py-1.5 rounded bg-gray-800" data-t="shiny">✨ Shiny dex</button>
+    <button class="tab px-3 py-1.5 rounded bg-gray-800" data-t="top">Top vangers</button>
+    <button class="tab px-3 py-1.5 rounded bg-gray-800" data-t="viewers">Kijkers</button>
+  </nav>
+
+  <div id="filters" class="flex flex-wrap gap-2 mb-3 text-sm">
+    <input id="q" placeholder="Zoek op naam, nummer of vanger…" class="inp flex-1 min-w-[12rem]">
+    <select id="mode" class="inp"><option value="all">Alles</option><option value="got">Alleen gevangen</option><option value="missing">Alleen ontbrekend</option></select>
+  </div>
+
+  <div id="grid" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 gap-2"></div>
+  <div id="shiny" class="hidden grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2"></div>
+  <div id="top" class="hidden card p-3 text-sm overflow-x-auto"></div>
+  <div id="viewers" class="hidden"></div>
+</div>
+
+<dialog id="dlg"><div id="dlg-body" class="p-4"></div><div class="p-3 pt-0 text-right"><button onclick="$('dlg').close()" class="px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700 text-sm">Sluiten</button></div></dialog>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const readLS = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+  const DK = 'pkmnDexViewer';
+  (() => { // instellingen uit een gekopieerde link (#cfg=...) overnemen en uit de adresbalk halen
+    const h = new URLSearchParams(location.hash.slice(1)).get('cfg'); if (!h) return;
+    try {
+      const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(h.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+      localStorage.setItem(DK, JSON.stringify({ ghRepo: o.ghRepo, ghToken: o.ghToken }));
+    } catch {}
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
+  const ov = readLS('pkmnCatchOverlay');
+  // Zelfde browser als de overlay? Dan worden repo en token automatisch overgenomen.
+  let conf = { ghRepo: ov.ghRepo, ghToken: ov.ghToken, ...readLS(DK) };
+  let list = [], byId = new Map(), tab = 'dex', throws = [], vsort = 'xp', profiles = {}, curBuddy = null;
+  const SPR = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
+  const BALL = { poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball' };
+  const title = n => n.toLowerCase().replace(/\b\w/g, m => m.toUpperCase());
+  const fmt = t => new Date(t).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
+  const fmtD = t => new Date(t).toLocaleDateString('nl-NL');
+
+  const normRepo = v => { v = v.trim().replace(/^https?:\/\//, ''); const m = v.match(/^([\w.-]+)\.github\.io\/([\w.-]+)/i);
+    return m ? m[1] + '/' + m[2] : v.replace(/^github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '').split('/').slice(0, 2).join('/'); };
+  const b64dec = b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0)));
+  const ghFetch = (path, extra = {}) => fetch(`https://api.github.com/repos/${conf.ghRepo}${path ? '/' + path : ''}` + (path.includes('?') ? '&' : '?') + '_=' + Date.now(), {
+    headers: { Authorization: 'Bearer ' + conf.ghToken, Accept: 'application/vnd.github+json', ...extra } });
+  const etagCache = new Map(); // bestand → { etag, data }. Een ongewijzigd bestand (304) telt niet mee voor de GitHub-limiet en is veel lichter.
+  async function ghRead(file = 'catches.json') {
+    const c = etagCache.get(file);
+    const r = await ghFetch('contents/' + file, c ? { 'If-None-Match': c.etag } : {});
+    if (r.status === 304 && c) return c.data;
+    if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error('GitHub-limiet bereikt, even wachten');
+    if (r.status === 404) { if (!(await ghFetch('')).ok) throw new Error('repo niet gevonden of geen toegang'); return []; }
+    if (!r.ok) throw new Error(r.status === 401 ? 'token ongeldig of verlopen (401): plak een nieuw GitHub-token' : 'GitHub ' + r.status);
+    const j = await r.json(); let b64 = j.content;
+    if (!b64 || j.encoding === 'none') { const br = await ghFetch('git/blobs/' + j.sha); if (!br.ok) throw new Error('GitHub blob ' + br.status); b64 = (await br.json()).content; }
+    const data = JSON.parse(b64dec(b64)), etag = r.headers.get('ETag');
+    if (etag) etagCache.set(file, { etag, data });
+    return data;
+  }
+
+  function saveConf() {
+    conf = { ghRepo: normRepo($('repo').value), ghToken: $('token').value.trim() };
+    try { localStorage.setItem(DK, JSON.stringify(conf)); } catch {}
+    load();
+  }
+
+  async function load() {
+    conf.ghRepo = normRepo(conf.ghRepo || ''); // oude, onjuist opgeslagen waarden (bijv. een github.io-adres) rechtzetten
+    $('repo').value = conf.ghRepo || ''; $('token').value = conf.ghToken || '';
+    if (!conf.ghRepo || !conf.ghToken) { $('login').classList.remove('hidden'); return; }
+    $('msg').textContent = 'Laden…';
+    try {
+      list = await ghRead();
+      throws = await ghRead('throws.json').catch(() => throws); // worpen per kijker (voor de Kijkers-tab)
+      const pr = await ghRead('profiles.json').catch(() => profiles); profiles = Array.isArray(pr) ? {} : pr; // buddy's
+      byId = new Map();
+      list.forEach(e => { if (!byId.has(e.id)) byId.set(e.id, []); byId.get(e.id).push(e); });
+      byId.forEach(a => a.sort((x, y) => (x.t < y.t ? -1 : 1)));
+      $('login').classList.add('hidden');
+      $('msg').textContent = 'Bijgewerkt ' + new Date().toLocaleTimeString('nl-NL');
+      $('stats').textContent = `${byId.size}/1025 Pokémon · ${list.length} vangsten · ${list.filter(e => e.shiny).length} shiny`;
+      render();
+    } catch (e) { $('msg').textContent = 'Fout: ' + (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? `geen verbinding met api.github.com (adblocker, VPN of firewall?) [repo: ${conf.ghRepo}]` : e.message); $('login').classList.remove('hidden'); }
+  }
+
+  function render() {
+    $('grid').classList.toggle('hidden', tab !== 'dex');
+    $('shiny').classList.toggle('hidden', tab !== 'shiny');
+    $('top').classList.toggle('hidden', tab !== 'top');
+    $('viewers').classList.toggle('hidden', tab !== 'viewers');
+    $('filters').classList.toggle('hidden', tab === 'top');
+    if (tab === 'dex') renderDex(); else if (tab === 'shiny') renderShiny(); else if (tab === 'top') renderTop(); else renderViewers();
+  }
+
+  function renderDex() {
+    const q = $('q').value.trim().toLowerCase(), m = $('mode').value; let h = '';
+    for (let id = 1; id <= 1025; id++) {
+      const a = byId.get(id), got = !!a;
+      if ((m === 'got' && !got) || (m === 'missing' && got)) continue;
+      if (q) { const hay = got ? (a[0].name + ' ' + a.map(e => e.user).join(' ')).toLowerCase() : ''; if (!hay.includes(q) && String(id) !== q) continue; }
+      h += `<div class="card p-2 text-center ${got ? 'cursor-pointer hover:border-indigo-500' : ''}" ${got ? `onclick="detail(${id})"` : ''}>
+        <div class="text-[10px] text-gray-500">#${String(id).padStart(4, '0')}${got && a.some(e => e.shiny) ? ' ✨' : ''}</div>
+        <img loading="lazy" class="mx-auto w-20 h-20 ${got ? '' : 'silh'}" src="${SPR}${id}.png" alt="">
+        ${got ? `<div class="text-xs font-bold truncate">${esc(title(a[0].name))}</div>
+          <div class="text-[10px] text-indigo-300 truncate">${esc(a[0].user)}${a.length > 1 ? ` +${a.length - 1}` : ''}</div>
+          <div class="text-[10px] text-gray-500">${fmtD(a[0].t)}</div>` : '<div class="text-xs text-gray-600">???</div>'}
+      </div>`;
+    }
+    $('grid').innerHTML = h || '<p class="col-span-full text-gray-500">Niets gevonden.</p>';
+  }
+
+  function renderShiny() {
+    const q = $('q').value.trim().toLowerCase();
+    const sh = list.filter(e => e.shiny && (!q || (e.name + ' ' + e.user).toLowerCase().includes(q) || String(e.id) === q))
+      .sort((x, y) => (x.t < y.t ? 1 : -1));
+    $('shiny').innerHTML = sh.map(e => `<div class="card p-2 text-center">
+        <div class="text-[10px] text-yellow-300">✨ #${String(e.id).padStart(4, '0')}</div>
+        <img loading="lazy" class="mx-auto w-24 h-24" src="${SPR}shiny/${e.id}.png" alt="">
+        <div class="text-xs font-bold truncate">${esc(title(e.name))}</div>
+        <div class="text-[10px] text-indigo-300 truncate">${esc(e.user)}</div>
+        <div class="text-[10px] text-gray-500">${fmt(e.t)}</div></div>`).join('')
+      || '<p class="col-span-full text-gray-500">Nog geen shinies gevangen.</p>';
+  }
+
+  function renderTop() {
+    const u = new Map();
+    list.forEach(e => {
+      const k = e.uid || e.user.toLowerCase();
+      if (!u.has(k)) u.set(k, { user: e.user, n: 0, sp: new Set(), sh: 0 });
+      const o = u.get(k); o.user = e.user; o.n++; o.sp.add(e.id); if (e.shiny) o.sh++;
+    });
+    const rows = [...u.values()].sort((a, b) => b.n - a.n || b.sp.size - a.sp.size);
+    $('top').innerHTML = `<table class="w-full text-left"><thead class="text-gray-400"><tr><th class="py-1 pr-3">#</th><th class="pr-3">Vanger</th><th class="pr-3">Vangsten</th><th class="pr-3">Verschillend</th><th>✨</th></tr></thead><tbody>` +
+      rows.map((r, i) => `<tr class="border-t border-gray-800"><td class="py-1 pr-3 text-gray-500">${i + 1}</td><td class="pr-3 text-indigo-300">${esc(r.user)}</td><td class="pr-3">${r.n}</td><td class="pr-3">${r.sp.size}</td><td>${r.sh}</td></tr>`).join('') +
+      `</tbody></table>` || '';
+  }
+
+  // ---------- Kijkers: statistieken, XP, levels en ranks (regels staan in xp.js) ----------
+  function renderViewers() {
+    const q = $('q').value.trim().toLowerCase(), C = XPSYS.CFG, from = C.firstDay || '';
+    const all = [...XPSYS.stats(throws).values()];
+    const free = new Map(); // gratis !catch-worpen apart tellen
+    throws.forEach(e => { if (e.via === 'chat') { const k = e.uid || e.user.toLowerCase(); free.set(k, (free.get(k) || 0) + 1); } });
+    const paid = throws.filter(e => e.via !== 'chat' && e.t.slice(0, 10) >= from);
+    const dayViewer = new Set(paid.map(e => (e.uid || e.user.toLowerCase()) + e.t.slice(0, 10))).size;
+    const spent = paid.reduce((a, e) => a + (e.p || 0), 0), caught = paid.filter(e => e.c).length;
+    const stat = (l, v) => `<div class="card p-3 text-center"><div class="text-xs text-gray-400">${l}</div><div class="text-lg font-bold">${v}</div></div>`;
+    const rows = all.filter(o => !q || o.user.toLowerCase().includes(q))
+      .sort((a, b) => ({ xp: b.xp - a.xp || b.catches - a.catches, throws: b.throws - a.throws, catches: b.catches - a.catches, species: b.sp.size - a.sp.size, shiny: b.shinies - a.shinies, spent: b.spent - a.spent, days: b.days.size - a.days.size, last: a.last < b.last ? 1 : -1 }[vsort] || 0));
+    const th = (k, t) => `<th class="pr-3 py-1 cursor-pointer ${vsort === k ? 'text-yellow-300' : ''}" data-s="${k}">${t}</th>`;
+    $('viewers').innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3">
+        ${stat('Worpen (met punten)', paid.length)}${stat('Kijkers', all.length)}${stat('Punten uitgegeven', spent.toLocaleString('nl-NL'))}
+        ${stat('Worpen per kijker per dag', dayViewer ? (paid.length / dayViewer).toFixed(1) : '-')}${stat('Vangstpercentage', paid.length ? Math.round(caught / paid.length * 100) + '%' : '-')}</div>
+      <div class="card p-3 text-sm overflow-x-auto"><table class="w-full text-left"><thead class="text-gray-400"><tr>
+        <th class="pr-3 py-1">Rank</th><th class="pr-3 py-1">Buddy</th>${th('xp', 'Kijker / level (XP)')}${th('throws', 'Worpen')}${th('catches', 'Vangsten')}${th('species', 'Soorten')}${th('shiny', 'Shiny')}${th('spent', 'Punten')}${th('days', 'Dagen')}${th('last', 'Laatst')}
+      </tr></thead><tbody>` + (rows.map(o => {
+        const f = free.get(o.key), bp = XPSYS.profileOf(profiles, o);
+        return `<tr class="border-t border-gray-800"><td class="py-1 pr-3 text-lg" title="${o.rank.name}">${XPSYS.ballHTML(o)}</td>
+          <td class="pr-3"><button class="flex items-center gap-1 hover:text-indigo-300" onclick="openBuddy('${esc(o.key)}')" title="${bp ? 'Buddy wijzigen' : 'Buddy kiezen'}">${bp ? `<img class="w-9 h-9" style="image-rendering:pixelated" src="${XPSYS.buddyURL(bp.buddy)}" alt="">` : '<span class="text-gray-600">+</span>'}<span class="text-[10px] text-gray-500">✎</span></button></td>
+          <td class="pr-3"><div class="text-indigo-300">${esc(o.user)} · ${XPSYS.labelText(o)} <span class="text-gray-500">${o.rank.name}</span></div>
+          <div class="h-1.5 w-32 bg-gray-800 rounded"><div class="h-1.5 bg-green-500 rounded" style="width:${Math.round(o.into / o.need * 100)}%"></div></div>
+          <div class="text-[10px] text-gray-500">${o.xp} XP${o.rawXp > o.xp ? ` (${o.rawXp} zonder dagmaximum)` : ''} · nog ${o.need - o.into} tot ${o.L >= C.maxLevel ? 'de volgende Master Rank' : 'level ' + (o.L + 1)}</div></td>
+          <td class="pr-3">${o.throws}${f ? ` <span class="text-gray-500">(+${f} gratis)</span>` : ''}</td><td class="pr-3">${o.catches}</td><td class="pr-3">${o.sp.size}</td><td class="pr-3">${o.shinies}</td>
+          <td class="pr-3">${o.spent.toLocaleString('nl-NL')}</td><td class="pr-3">${o.days.size}</td><td class="text-gray-400">${fmtD(o.last)}</td></tr>`; }).join('')
+        || '<tr><td colspan="10" class="py-3 text-gray-500">Nog geen worpen vastgelegd.</td></tr>') + `</tbody></table></div>
+      <p class="text-xs text-gray-500 mt-2">Worp ${C.throw.poke}/${C.throw.great}/${C.throw.ultra} XP (Poké/Great/Ultra) · vangst ${Object.values(C.catch).join('/')} (common/rare/epic/legendary) · shiny +${C.shiny} · nieuwe soort +${C.newSpecies} · eerste worp van de dag +${C.daily}${C.dayCap ? ` · maximaal ${C.dayCap} XP per kijker per dag` : ''}. Worpen voor ${from || 'het begin'} tellen niet mee. Gratis !catch-worpen geven geen XP. De regels staan in xp.js. Klik op een kolomkop om te sorteren.</p>`;
+    $('viewers').querySelectorAll('th[data-s]').forEach(h => h.onclick = () => { vsort = h.dataset.s; renderViewers(); });
+  }
+
+  // ---------- Buddy's kiezen (opslaan in profiles.json; vraagt een token met schrijfrechten) ----------
+  const b64enc = t => { let x = ''; new TextEncoder().encode(t).forEach(c => x += String.fromCharCode(c)); return btoa(x); };
+  async function saveProfiles(mutate, tries = 3) {
+    if (!conf.ghRepo || !conf.ghToken) throw new Error('Vul eerst repo en token in (Instellingen)');
+    const r = await ghFetch('contents/profiles.json');
+    let cur = {}, sha;
+    if (r.ok) { const j = await r.json(); sha = j.sha; cur = JSON.parse(b64dec(j.content)); if (Array.isArray(cur)) cur = {}; }
+    else if (r.status !== 404) throw new Error(r.status === 401 ? 'token ongeldig of verlopen (401)' : 'GitHub ' + r.status);
+    const next = mutate(cur);
+    const w = await fetch(`https://api.github.com/repos/${conf.ghRepo}/contents/profiles.json`, { method: 'PUT',
+      headers: { Authorization: 'Bearer ' + conf.ghToken, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Buddy bijgewerkt', content: b64enc(JSON.stringify(next, null, 1)), ...(sha ? { sha } : {}) }) });
+    if ((w.status === 409 || w.status === 422) && tries > 1) return saveProfiles(mutate, tries - 1); // iemand schreef net tegelijk: opnieuw lezen en nogmaals proberen
+    if ([401, 403, 404].includes(w.status)) throw new Error('Opslaan mislukt: dit token mag niet schrijven. Gebruik hetzelfde token als in de overlay (Contents: read and write).');
+    if (!w.ok) throw new Error('GitHub ' + w.status);
+    return next;
+  }
+
+  function openBuddy(key) {
+    const o = XPSYS.stats(throws).get(key); if (!o) return;
+    curBuddy = { key, name: o.user };
+    const mine = new Map(); // eigen vangsten: elke soort één keer, shiny apart
+    list.filter(e => (e.uid || e.user.toLowerCase()) === key).forEach(e => mine.set(e.id + (e.shiny ? 's' : ''), { id: e.id, s: !!e.shiny, name: e.name }));
+    const items = [...mine.values()].sort((a, b) => b.s - a.s || a.id - b.id);
+    const p = XPSYS.profileOf(profiles, o), bn = p && byId.get(p.buddy.id);
+    $('dlg-body').innerHTML = `<div class="font-bold mb-2">Buddy voor <span class="text-indigo-300">${esc(o.user)}</span></div>
+      ${p ? `<div class="flex items-center gap-2 mb-3 text-sm"><img class="w-12 h-12" style="image-rendering:pixelated" src="${XPSYS.buddyURL(p.buddy)}" alt="">
+        <span>Nu: ${bn ? esc(title(bn[0].name)) : '#' + p.buddy.id}${p.buddy.s ? ' ✨' : ''}</span>
+        <button onclick="saveBuddy(null)" class="ml-auto px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-xs">Wis buddy</button></div>` : ''}
+      <div class="text-xs text-gray-400 mb-1">Gevangen door deze kijker (shiny's eerst)</div>
+      <div class="grid grid-cols-4 gap-1.5 max-h-64 overflow-y-auto">${items.map(it => `<button class="card p-1 hover:border-indigo-500" onclick="saveBuddy(${it.id},${it.s ? 1 : 0})">
+        <img loading="lazy" class="w-14 h-14 mx-auto" style="image-rendering:pixelated" src="${XPSYS.buddyURL({ id: it.id, s: it.s })}" alt="">
+        <div class="text-[10px] truncate">${esc(title(it.name))}${it.s ? ' ✨' : ''}</div></button>`).join('') || '<div class="col-span-4 text-gray-500 text-sm">Deze kijker heeft nog niets gevangen.</div>'}</div>
+      <div class="text-xs text-gray-400 mt-3">Of een Pokédex-nummer, bijvoorbeeld als beloning</div>
+      <div class="flex items-center gap-2 mt-1"><input id="bd-num" type="number" min="1" max="1025" placeholder="1-1025" class="inp w-24">
+        <label class="flex items-center gap-1 text-xs"><input id="bd-s" type="checkbox"> shiny</label>
+        <button onclick="manualBuddy()" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-sm font-bold">Zet</button></div>
+      <div id="bd-msg" class="text-xs mt-2 min-h-[1rem]"></div>`;
+    $('dlg').showModal();
+  }
+
+  function manualBuddy() {
+    const id = parseInt($('bd-num').value, 10);
+    if (!(id >= 1 && id <= 1025)) { $('bd-msg').className = 'text-xs mt-2 text-red-400'; $('bd-msg').textContent = 'Kies een nummer tussen 1 en 1025'; return; }
+    saveBuddy(id, $('bd-s').checked ? 1 : 0);
+  }
+
+  async function saveBuddy(id, s) {
+    const { key, name } = curBuddy, nameKey = name.toLowerCase(), msg = $('bd-msg');
+    msg.className = 'text-xs mt-2 text-gray-400'; msg.textContent = 'Opslaan…';
+    const dropBuddy = (p, k) => { if (p[k]) { delete p[k].buddy; if (!Object.keys(p[k]).some(x => x !== 'name' && x !== 't')) delete p[k]; } };
+    try {
+      profiles = await saveProfiles(p => {
+        if (id == null) { dropBuddy(p, key); dropBuddy(p, nameKey); }
+        else { dropBuddy(p, nameKey === key ? '' : nameKey); p[key] = { ...(p[key] || {}), name, buddy: { id, s: s ? 1 : 0 }, t: new Date().toISOString() }; }
+        return p;
+      });
+      $('dlg').close(); render();
+    } catch (e) { msg.className = 'text-xs mt-2 text-red-400'; msg.textContent = e.message; }
+  }
+
+  function detail(id) {
+    const a = byId.get(id);
+    $('dlg-body').innerHTML = `<div class="flex items-center gap-3 mb-3"><img class="w-20 h-20" src="${SPR}${id}.png" alt="">
+      <div><div class="text-xs text-gray-500">#${String(id).padStart(4, '0')}</div><div class="text-lg font-bold">${esc(title(a[0].name))}</div>
+      <div class="text-xs text-gray-400">${a.length}× gevangen</div></div></div>
+      <ul class="space-y-1 text-sm max-h-72 overflow-y-auto">` + a.map(e =>
+      `<li class="flex justify-between gap-2 border-t border-gray-800 pt-1"><span><span class="text-indigo-300">${esc(e.user)}</span>${e.shiny ? ' ✨' : ''}</span>
+       <span class="text-gray-400 text-right">${fmt(e.t)} · ${BALL[e.ball] || ''}</span></li>`).join('') + '</ul>';
+    $('dlg').showModal();
+  }
+
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+    tab = b.dataset.t; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b)); render(); });
+  $('q').oninput = $('mode').onchange = () => render();
+  load(); setInterval(load, 60000);
+</script>
+</body>
+</html>

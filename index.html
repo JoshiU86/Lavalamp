@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Twitch Pokémon Catch Overlay</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="xp.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Oswald', 'Arial Narrow', sans-serif; font-weight: 600; letter-spacing: .01em; user-select: none; }
+    .pixel-box { background:#f8f8d8; border:4px solid #302010; border-radius:8px;
+      box-shadow: inset -4px -4px 0 0 #b8b070, inset 4px 4px 0 0 #fff, 0 6px 12px rgba(0,0,0,.5); }
+    .pixel-box-dark { background:#1e1e24; border:4px solid #0f0f14; border-radius:8px;
+      box-shadow: inset -4px -4px 0 0 #121216, inset 4px 4px 0 0 #32323e; }
+    @keyframes float-idle { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    .sprite-float { animation: float-idle 2.2s ease-in-out infinite; }
+    @keyframes pokeball-throw {
+      0% { transform: translate(-180px,120px) scale(.4) rotate(0); opacity:0; }
+      20% { opacity:1; }
+      50% { transform: translate(0,-60px) scale(1.1) rotate(540deg); }
+      100% { transform: translate(0,0) scale(.8) rotate(1080deg); } }
+    .animate-throw { animation: pokeball-throw .8s cubic-bezier(.25,.46,.45,.94) forwards; }
+    /* scale(.8) behouden zodat de bal niet "springt" na de worp */
+    @keyframes pokeball-wiggle {
+      0%,100% { transform: scale(.8) rotate(0); } 20% { transform: scale(.8) rotate(-28deg); } 45% { transform: scale(.8) rotate(0); }
+      65% { transform: scale(.8) rotate(28deg); } 85% { transform: scale(.8) rotate(0); } }
+    .animate-wiggle { animation: pokeball-wiggle .6s ease-in-out; }
+    @keyframes ball-drop {
+      0% { transform: translateY(-26px) scale(.8); } 30% { transform: translateY(0) scale(.8); } 50% { transform: translateY(-12px) scale(.8); }
+      70% { transform: translateY(0) scale(.8); } 85% { transform: translateY(-4px) scale(.8); } 100% { transform: translateY(0) scale(.8); } }
+    .animate-drop { animation: ball-drop .7s ease-in; }
+    @keyframes popout { 0% { transform: scale(.2); filter: brightness(4); } 60% { transform: scale(1.2); filter: brightness(1.5); } 100% { transform: scale(1); filter: none; } }
+    .pop-out { animation: float-idle 2.2s ease-in-out infinite, popout .5s ease-out; }
+    #pokeball-sprite { transform: scale(.8); }
+    @keyframes shiny-sparkle {
+      0% { filter: drop-shadow(0 0 6px rgba(255,215,0,.8)) brightness(1.2); }
+      100% { filter: drop-shadow(0 0 16px rgba(255,223,0,1)) brightness(1.5) hue-rotate(30deg); } }
+    .shiny-effect { animation: float-idle 2.2s ease-in-out infinite, shiny-sparkle 1.2s infinite alternate; }
+    @keyframes banner-pop { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+    .banner-pop { animation: banner-pop .5s ease-out; }
+    .cta { font-family: 'Oswald', 'Arial Narrow', sans-serif; font-weight: 700; background: #facc15; color: #302010; border: 4px solid #302010; border-radius: 10px; padding: 6px 12px; margin-bottom: 8px;
+    height: 74px; display: flex; align-items: center; justify-content: center; overflow: hidden; text-align: center; font-size: 14px; line-height: 1.6; box-shadow: inset -3px -3px 0 #ca8a04, 0 4px 8px rgba(0,0,0,.45); }
+  /* Compacte weergave: ?mini=1. Grote, vette tekst voor kleine schermen; geen feed, geen kleine details. */
+  body.mini { font-family: 'Oswald', 'Arial Narrow', sans-serif; padding: 0; }
+  body.mini #overlay-container { max-width: 440px; margin: 0; padding-top: 0; }
+  body.mini .cta { font-family: 'Oswald', 'Arial Narrow', sans-serif; font-weight: 700; line-height: 1.1; height: 108px; padding: 4px 10px; margin-bottom: 6px; }
+  body.mini #catch-card { padding: 10px !important; }
+  body.mini #trainer-name { font-size: 28px !important; font-weight: 700; }
+  body.mini #trainer-lv { font-size: 24px; font-weight: 700; color: #302010; }
+  #trainer-buddy { height: 40px; width: 40px; margin: -10px 0; object-fit: contain; image-rendering: pixelated; flex: none; }
+  body.mini #trainer-buddy { height: 64px; width: 64px; margin: -16px 0; }
+  body.mini #rarity-badge { font-size: 20px !important; padding: 1px 8px; }
+  body.mini #arena { height: 214px !important; padding: 8px !important; }
+  body.mini #pkmn-name { font-size: 32px; font-weight: 700; }
+  body.mini #shiny-tag { font-size: 20px; }
+  body.mini #pkmn-types { display: none; }
+  body.mini #pkmn-sprite { width: 150px !important; height: 150px !important; }
+  body.mini #pokeball-sprite { width: 60px !important; height: 60px !important; }
+  body.mini #battle-dialogue { font-size: 24px !important; line-height: 1.15; font-weight: 700; }
+  body.mini #banner { font-size: 26px !important; font-weight: 700; }
+  body.mini #meta-line { font-size: 20px !important; font-weight: 700; margin-top: 4px; }
+  body.mini #ball-odds { margin-top: 4px; }
+  body.mini #recent-feed { display: none; }
+  .spk { position: absolute; width: var(--s, 14px); height: var(--s, 14px); opacity: 0; margin: -7px 0 0 -7px; background: #fde047;
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+  .spk.tw { animation: spk-tw var(--d, 1.8s) ease-in-out var(--dl, 0s) infinite; }
+  @keyframes spk-tw { 0%,100% { transform: scale(0) rotate(0); opacity: 0; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
+  .spk.bu { animation: spk-bu 1s ease-out forwards; }
+  @keyframes spk-bu { 0% { transform: translate(0,0) scale(.2) rotate(0); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(1.3) rotate(180deg); opacity: 0; } }
+  #catch-card.shiny-card { border-color: #b8860b; box-shadow: inset -4px -4px 0 0 #b8b070, inset 4px 4px 0 0 #fff, 0 0 0 3px #facc15, 0 6px 12px rgba(0,0,0,.5); }
+  .inp { background:#0a0a0e; border:1px solid #444; border-radius:4px; padding:6px; color:#fff; }
+    .btn { padding:6px 10px; border-radius:4px; font-weight:bold; color:#fff; }
+  </style>
+</head>
+<body class="bg-transparent min-h-screen flex flex-col justify-between p-4 overflow-x-hidden text-gray-900">
+
+  <!-- ============ OVERLAY ============ -->
+  <div id="overlay-container" class="w-full max-w-xl mx-auto pt-2 relative z-10">
+    <div id="cta" class="cta"><span id="cta-text">Vang deze Pokémon! Gebruik je kanaalpunten</span></div>
+    <div id="catch-card" class="pixel-box p-4 sm:p-5 relative hidden">
+      <div class="flex justify-between items-center border-b-2 border-amber-900/20 pb-2 mb-3">
+        <div class="flex items-center gap-2 max-w-[75%] min-w-0">
+          <i class="fa-brands fa-twitch text-purple-600 text-xs sm:text-sm"></i>
+          <span id="trainer-name" class="text-base font-bold text-indigo-900 truncate">TRAINER</span>
+          <span id="trainer-lv" class="shrink-0 whitespace-nowrap"></span>
+          <img id="trainer-buddy" class="hidden" alt="" onerror="this.classList.add('hidden')">
+        </div>
+        <div id="rarity-badge" class="text-[12px] px-2 py-0.5 rounded border border-black uppercase font-bold bg-gray-200 text-gray-800">COMMON</div>
+      </div>
+
+      <div id="arena" class="relative w-full h-64 sm:h-72 bg-gradient-to-b from-sky-200 via-emerald-100 to-green-200 border-2 border-gray-800 rounded-lg overflow-hidden flex flex-col justify-between p-3 shadow-inner">
+        <div class="absolute bottom-2 left-1/2 -translate-x-1/2 w-48 h-16 bg-emerald-300/80 rounded-full blur-sm border border-emerald-400/50"></div>
+        <div id="sparkles" class="absolute inset-0 pointer-events-none overflow-hidden" style="z-index:20"></div>
+        <div id="banner" class="hidden absolute inset-x-3 top-12 z-30 text-center text-[11px] sm:text-sm font-bold text-amber-950 bg-yellow-300 border-4 border-amber-900 rounded p-2 whitespace-pre-line shadow-lg"></div>
+        <div class="relative z-10 bg-black/60 text-white px-2.5 py-1.5 rounded border border-gray-600 self-start text-[13px] space-y-1">
+          <div class="flex items-center gap-2">
+            <span id="pkmn-name" class="font-bold text-amber-300 uppercase">PIKACHU</span>
+            <span id="shiny-tag" class="hidden text-yellow-300 font-extrabold animate-pulse">SHINY</span>
+          </div>
+          <div class="text-gray-300 text-[10px]" id="pkmn-types">TYPE: ELECTRIC</div>
+        </div>
+        <div class="relative flex-1 flex items-center justify-center">
+          <img id="pkmn-sprite" src="" alt="Pokemon" class="w-32 h-32 sm:w-36 sm:h-36 object-contain sprite-float relative z-10 transition-opacity duration-300" />
+          <img id="pokeball-sprite" src="" alt="Pokeball" class="w-14 h-14 absolute z-20 hidden" />
+        </div>
+        <div class="relative z-10 bg-white/90 border-2 border-amber-900 rounded p-2 text-center shadow min-h-[3.2rem] flex items-center justify-center">
+          <p id="battle-dialogue" class="text-[13px] text-gray-900 font-bold leading-relaxed">A wild Pokémon appeared!</p>
+        </div>
+      </div>
+
+      <div class="hidden">
+        <span>CATCH RATE: <span id="catch-rate-text">70%</span><span id="bonus-text" class="text-green-700"></span></span>
+        <span>BALL: <span id="ball-used-text" class="text-red-700">POKÉBALL</span></span>
+      </div>
+      <div id="meta-line" class="mt-1 text-center text-[11px] text-amber-950 font-bold"></div>
+      <div id="ball-odds" class="mt-2 grid grid-cols-3 gap-2 text-[11px] text-amber-950 font-bold"></div>
+    </div>
+    <div id="recent-feed" class="mt-2 space-y-1 text-[12px]"></div>
+  </div>
+
+  <!-- ============ INSTELLINGEN ============ -->
+  <div id="control-panel" class="w-full max-w-xl mx-auto my-4 z-20">
+    <div class="pixel-box-dark text-white p-4 shadow-2xl">
+      <div class="flex justify-between items-center mb-3 border-b border-gray-700 pb-2">
+        <h2 class="text-xs sm:text-sm font-bold text-yellow-400"><i class="fa-solid fa-gamepad"></i> Instellingen <span class="text-[8px] text-gray-500 font-normal">versie 06-12 slot tegen dubbel gooien</span></h2>
+        <div class="flex items-center gap-2">
+          <span class="text-[8px] text-gray-400">Wachtrij: <span id="queue-count">0</span></span>
+          <button id="audio-btn" onclick="toggleAudio()" class="px-2 py-1 bg-gray-800 hover:bg-gray-700 rounded text-[9px] text-yellow-300 border border-gray-600"><i class="fa-solid fa-volume-xmark"></i> Audio: UIT</button>
+          <button onclick="toggleOverlayMode()" class="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 rounded text-[9px] font-bold"><i class="fa-solid fa-eye"></i> Overlay</button>
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <span class="block text-[9px] text-gray-400 mb-2 uppercase font-bold">Test:</span>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9px]">
+          <button onclick="testTrigger('throw')" class="bg-emerald-600 hover:bg-emerald-500 p-2 rounded border-b-2 border-emerald-900">Gooi bal</button>
+          <button onclick="testTrigger('rare')" class="bg-blue-600 hover:bg-blue-500 p-2 rounded border-b-2 border-blue-900">Spawn rare</button>
+          <button onclick="testTrigger('legendary')" class="bg-amber-600 hover:bg-amber-500 p-2 rounded border-b-2 border-amber-900">Spawn legendary</button>
+          <button onclick="testTrigger('shiny')" class="bg-purple-600 hover:bg-purple-500 p-2 rounded border-b-2 border-purple-900">Spawn shiny</button>
+        </div>
+      </div>
+
+      <div class="space-y-2 bg-gray-900/80 p-3 rounded border border-gray-800 text-[9px]">
+        <div class="font-bold text-yellow-400"><i class="fa-brands fa-twitch"></i> Twitch kanaalpunten</div>
+
+        <div class="flex gap-2">
+          <input id="token" type="password" placeholder="Access token plakken, of gebruik Login →" class="inp flex-1">
+          <button onclick="loginTwitch()" class="btn bg-purple-700 hover:bg-purple-600">Login</button>
+        </div>
+        <details>
+          <summary class="cursor-pointer text-gray-400 hover:text-white">Eigen Twitch-app (nodig voor Login-knop)</summary>
+          <div class="mt-2 space-y-1">
+            <input id="client-id" placeholder="Client ID van dev.twitch.tv/console" class="inp w-full">
+            <p class="text-gray-400 leading-relaxed">OAuth Redirect URL in je app: <span id="redirect-hint" class="text-yellow-300 break-all"></span></p>
+          </div>
+        </details>
+        <div id="tw-status" class="text-[8px] text-gray-400">Niet ingelogd</div>
+
+        <div class="pt-1 border-t border-gray-800 space-y-2">
+          <div class="text-gray-400">Eén reward per bal (prijs in kanaalpunten):</div>
+          <div id="ball-rows" class="space-y-1"></div>
+          <div class="flex gap-2">
+            <button onclick="createRewards()" class="btn flex-1 bg-emerald-700 hover:bg-emerald-600">Maak ontbrekende rewards aan</button>
+            <button onclick="loadRewards()" class="btn bg-gray-700 hover:bg-gray-600" title="Vernieuwen"><i class="fa-solid fa-rotate"></i></button>
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-gray-300"><input type="checkbox" id="opt-chat"> Chatcommando's aan: <b>!catch [great|ultra]</b> en voor mods <b>!gift naam [bal] [aantal]</b></label>
+        <label class="flex items-center gap-2 text-gray-300">Gratis !catch per persoon per stream <input type="number" id="chat-max" min="0" max="99" class="inp w-16"> <span class="text-gray-500">(0 = alleen cadeau-ballen)</span></label>
+        <label class="flex items-center gap-2 text-gray-300"><input type="checkbox" id="opt-pause"> Rewards pauzeren als de overlay stopt, en gemiste redemptions oppakken</label>
+
+        <div class="flex gap-2">
+          <button onclick="connectAll(true)" class="btn flex-1 bg-indigo-600 hover:bg-indigo-500">Verbinden</button>
+          <button onclick="disconnectAll()" class="btn bg-red-700 hover:bg-red-600">Stop</button>
+        </div>
+        <button onclick="copyObsLink()" class="btn w-full bg-gray-700 hover:bg-gray-600">Kopieer OBS-link (met alle instellingen)</button>
+        <div id="es-status" class="text-[8px] text-gray-400">Kanaalpunten: niet verbonden</div>
+        <div id="chat-status" class="text-[8px] text-gray-400">Chat: niet verbonden</div>
+
+        <details class="pt-2 border-t border-gray-800">
+          <summary class="cursor-pointer text-yellow-400 font-bold">Pokédex-opslag (GitHub)</summary>
+          <div class="mt-2 space-y-2">
+            <input id="gh-repo" placeholder="jouwnaam/pokedex-data (privé repo)" class="inp w-full">
+            <input id="gh-token" type="password" placeholder="Fine-grained token (alleen die repo, Contents: read/write)" class="inp w-full">
+            <button onclick="testGithub()" class="btn w-full bg-gray-700 hover:bg-gray-600">Test verbinding</button>
+            <div id="gh-status" class="text-[8px] text-gray-400">Niet ingesteld, vangsten wachten lokaal</div>
+            <div class="pt-2 mt-1 border-t border-gray-700 space-y-2">
+              <div class="text-yellow-400 font-bold">Publieke Pokédex</div>
+              <input id="pub-repo" placeholder="jouwnaam/pokedex-data (publieke repo met community.html)" class="inp w-full">
+              <input id="pub-hide" placeholder="Verborgen namen, gescheiden door komma's" class="inp w-full">
+              <button onclick="publishPublic(true)" class="btn w-full bg-gray-700 hover:bg-gray-600">Nu publiceren</button>
+              <div id="pub-status" class="text-[8px] text-gray-400">Niet ingesteld</div>
+            </div>
+            <a href="dex.html" target="_blank" class="text-indigo-300 underline">Open Pokédex</a>
+            <button onclick="copyDexLink()" class="btn w-full bg-gray-700 hover:bg-gray-600">Kopieer Pokédex-link (met repo en token)</button>
+            <button onclick="copyDexLink('top.html')" class="btn w-full bg-gray-700 hover:bg-gray-600">Kopieer Top-vangers-link (voor OBS)</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <button id="show-panel-btn" onclick="toggleOverlayMode()" class="fixed bottom-3 right-3 bg-gray-900/90 text-yellow-400 text-[10px] p-2.5 rounded-full border border-yellow-500 shadow-lg hidden z-50"><i class="fa-solid fa-sliders"></i></button>
+
+<script>
+  const $ = id => document.getElementById(id);
+  if (new URLSearchParams(location.search).get('mini') !== '0') document.body.classList.add('mini'); // compacte, grote weergave is de standaard; ?mini=0 geeft de brede weergave
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // ---------- OPSLAG (localStorage, met fallback) ----------
+  const LS_KEY = 'pkmnCatchOverlay';
+  const cfg = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } })();
+  const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); } catch {} };
+
+  const state = { busy: false, audio: cfg.audio === true, // geluid staat standaard uit
+                  overlayOnly: false, queue: [], chatWs: null, es: null,
+                  esWanted: false, chatWanted: false, seen: new Set(), chatCd: new Map(), watchdog: null };
+  let auth = null; // { clientId, userId, login, scopes }
+
+  const BALLS = {
+    poke:   { label: 'Poké Ball',  name: 'POKÉBALL',   cost: 50, bonus: 1.0, img: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png' },
+    great:  { label: 'Great Ball', name: 'GREAT BALL', cost: 250, bonus: 1.5, img: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/great-ball.png' },
+    ultra:  { label: 'Ultra Ball', name: 'ULTRA BALL', cost: 500, bonus: 2.5, img: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/ultra-ball.png' }
+  };
+  // Alleen nog gebruikt om een legendary te forceren in de test-knop; echte detectie gaat via PokéAPI species.
+  const LEGENDARIES = [144,145,146,150,151,243,244,245,249,250,251,377,378,379,380,381,382,383,384,385,386,
+    480,481,482,483,484,485,486,487,488,491,492,493,638,639,640,641,642,643,644,645,646,647,648,649,
+    716,717,718,719,720,721,785,786,787,788,789,790,791,792,800,801,802,888,889,890,891,892,894,895,898,
+    1001,1002,1003,1004,1007,1008,1010,1017,1024,1025];
+
+  function setStatus(id, text, kind) {
+    const el = $(id); el.textContent = text;
+    el.className = 'text-[8px] ' + ({ ok: 'text-green-400 font-bold', err: 'text-red-400', warn: 'text-yellow-400' }[kind] || 'text-gray-400');
+  }
+
+  // ---------- AUDIO ----------
+  let audioCtx = null;
+  function tone(type, f0, f1, t0, dur, vol) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime + t0;
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.01, t + dur);
+    o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+  }
+  function playSound(kind) {
+    if (!state.audio) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (kind === 'throw') tone('sine', 400, 80, 0, .25, .2);
+      else if (kind === 'wiggle') tone('triangle', 180, 260, 0, .1, .2);
+      else if (kind === 'click') { tone('square', 1200, 500, 0, .07, .2); tone('square', 600, 300, .09, .09, .15); }
+      else if (kind === 'flee') tone('sawtooth', 300, 100, 0, .4, .2);
+      else if (kind === 'success') [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone('square', f, f, i * .1, .25, .15));
+      else if (kind === 'shiny') [1200, 1600, 2000, 2400].forEach((f, i) => tone('sine', f, f, i * .06, .15, .15));
+      else if (kind === 'newdex') [659.25, 783.99, 987.77, 1318.5].forEach((f, i) => tone('triangle', f, f, i * .09, .22, .2));
+    } catch {}
+  }
+  function renderAudioBtn() {
+    $('audio-btn').innerHTML = state.audio ? '<i class="fa-solid fa-volume-high"></i> Audio: AAN' : '<i class="fa-solid fa-volume-xmark"></i> Audio: UIT';
+  }
+  function toggleAudio() { state.audio = !state.audio; cfg.audio = state.audio; save(); renderAudioBtn(); }
+
+  // ---------- WACHTRIJ ----------
+  // Er staat altijd één wilde Pokémon in beeld (state.current). Elke redemption = één worp op die Pokémon.
+  // Mislukt de worp, dan blijft hij staan; pas als hij gevangen is verschijnt er een nieuwe.
+  function enqueue(job) { state.queue.push(job); $('queue-count').textContent = state.queue.length; processQueue(); }
+
+  async function processQueue() {
+    if (state.busy || !state.queue.length) return;
+    state.busy = true;
+    const job = state.queue.shift();
+    $('queue-count').textContent = state.queue.length;
+    try {
+      if (job.redemption && !(await claimRedemption(job.redemption.id))) { // een ander exemplaar van de overlay gooit deze redemption al
+        setStatus('es-status', 'Een redemption is door een ander exemplaar van de overlay afgehandeld: staat de overlay nog ergens anders open?', 'warn');
+        state.busy = false; return processQueue();
+      }
+      if (!state.current) await spawnPokemon();
+      throwBall(job);
+    } catch (err) {
+      console.error('Worp mislukt:', err);
+      if (job.redemption) updateRedemption(job, 'CANCELED'); // punten terug bij een technische fout
+      if (job.refund) job.refund(); // gratis worp of cadeau-bal terug
+      state.busy = false; setTimeout(processQueue, 5000);
+    }
+  }
+
+  // ---------- SPAWN ----------
+  function spawnPokemon(forceType, restore) {
+    if (!state.spawning) state.spawning = doSpawn(forceType, restore).finally(() => { state.spawning = null; });
+    return state.spawning;
+  }
+  async function ensureSpawn() {
+    try { await spawnPokemon(null, cfg.current); } catch (e) { console.error(e); setTimeout(ensureSpawn, 5000); }
+  }
+
+  async function doSpawn(forceType, restore) {
+    let id = restore?.id, isShiny = !!restore?.isShiny;
+    if (!id) {
+      id = pickId();
+      isShiny = Math.random() < 0.01;
+      if (forceType === 'legendary') id = LEGENDARIES[Math.floor(Math.random() * LEGENDARIES.length)];
+      else if (forceType === 'shiny') isShiny = true;
+      else if (forceType === 'rare') id = [3, 6, 9, 131, 143, 248, 282, 376, 445, 658][Math.floor(Math.random() * 10)];
+    }
+    const [pRes, sRes] = await Promise.all([
+      fetch(`https://pokeapi.co/api/v2/pokemon/${id}`), fetch(`https://pokeapi.co/api/v2/pokemon-species/${id}`)]);
+    if (!pRes.ok) throw new Error('PokéAPI ' + pRes.status);
+    const data = await pRes.json();
+    const species = sRes.ok ? await sRes.json() : {};
+    const isLegendary = !!(species.is_legendary || species.is_mythical) || LEGENDARIES.includes(id);
+
+    const art = data.sprites.other?.['official-artwork'], show = data.sprites.other?.showdown;
+    const pick = (a, b) => (isShiny ? a : b);
+    const fallback = pick(art?.front_shiny, art?.front_default) || pick(data.sprites.front_shiny, data.sprites.front_default);
+    const sprite = pick(show?.front_shiny, show?.front_default) || fallback;
+
+    let rarity = 'COMMON', base = 0.70;
+    if (isLegendary) { rarity = 'LEGENDARY'; base = 0.15; }
+    else if (data.base_experience > 200) { rarity = 'EPIC'; base = 0.35; }
+    else if (data.base_experience > 100) { rarity = 'RARE'; base = 0.50; }
+
+    state.current = { id, isShiny, rarity, base, sprite, fallback, misses: restore?.misses || 0,
+      name: data.name.replace(/-/g, ' ').toUpperCase(),
+      types: data.types.map(t => t.type.name.toUpperCase()).join(' / ') };
+    cfg.current = { id, isShiny, misses: state.current.misses }; save(); // overleeft een refresh/herstart van OBS
+    showPokemon();
+  }
+
+  // Opbouw-bonus: elke misser +2 procentpunt op de vangkans (max +20), tot de Pokémon gevangen is.
+  const PITY_STEP = 0.02, PITY_MAX = 0.20;
+  const pityBonus = c => Math.min(PITY_MAX, (c.misses || 0) * PITY_STEP);
+  function rateFor(c, ball) { const odds = c.base / (1 - c.base) * ball.bonus; return Math.min(0.95, odds / (1 + odds) + pityBonus(c)); }
+  const metaText = c => `POGING ${(c.misses || 0) + 1} · POKÉDEX ${state.caught.size}/1025`;
+  // Kansen per bal voor de Pokémon die nu in beeld is (inclusief opbouw-bonus), met de prijs in kanaalpunten
+  function renderOdds(c) {
+    const mini = document.body.classList.contains('mini'), b = Math.round(pityBonus(c) * 100), short = { poke: 'POKÉ', great: 'GREAT', ultra: 'ULTRA' };
+    const sz = mini ? { bonus: 18, name: 18, pct: 46, pt: 22 } : { bonus: 11, name: 10, pct: 18, pt: 11 };
+    $('ball-odds').innerHTML = `<div class="col-span-3 text-center text-green-800" style="font-size:${sz.bonus}px;min-height:${sz.bonus + 5}px;font-weight:700">${b ? `BONUS +${b}% door eerdere missers` : '&nbsp;'}</div>` +
+      Object.entries(BALLS).map(([k, bl]) =>
+        `<div class="bg-amber-100/90 border-2 border-amber-900/50 rounded px-1 py-1 text-center leading-none">` +
+        (mini ? '' : `<img src="${bl.img}" alt="" class="w-8 h-8 mx-auto">`) +
+        `<div style="font-size:${sz.name}px;font-weight:700">${short[k] || bl.label.toUpperCase()}</div>` +
+        `<div class="text-green-800" style="font-size:${sz.pct}px;font-weight:700;line-height:1.15">${Math.round(rateFor(c, bl) * 100)}%</div>` +
+        `<div class="text-gray-700" style="font-size:${sz.pt}px;font-weight:700">${(cfg.costs || {})[k] || bl.cost} pt</div></div>`).join('');
+  }
+  function updateInfo(c, rate, ballName) {
+    $('catch-rate-text').textContent = `${Math.round(rate * 100)}%`;
+    const b = Math.round(pityBonus(c) * 100);
+    $('bonus-text').textContent = b ? ` (+${b}% BONUS)` : '';
+    $('ball-used-text').textContent = ballName;
+    $('meta-line').textContent = metaText(c);
+    renderOdds(c);
+  }
+  // Shiny: net als in de spellen een uitbarsting van sterren rond de Pokémon, daarna blijven er sterretjes twinkelen tot hij gevangen is.
+  function sparkleBurst(n) {
+    const L = $('sparkles'), r = $('arena').getBoundingClientRect(), s = $('pkmn-sprite').getBoundingClientRect();
+    const px = (s.left - r.left + s.width / 2) / r.width * 100, py = (s.top - r.top + s.height / 2) / r.height * 100;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100, e = document.createElement('i');
+      e.className = 'spk bu';
+      e.style.cssText = `left:${px}%;top:${py}%;--s:${10 + Math.random() * 16}px;--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;background:${['#fde047', '#ffffff', '#fbbf24'][i % 3]}`;
+      L.append(e); setTimeout(() => e.remove(), 1100);
+    }
+  }
+  function sparkleTwinkle(on) {
+    const L = $('sparkles'); L.querySelectorAll('.tw').forEach(x => x.remove());
+    if (!on) return;
+    for (let i = 0; i < 12; i++) {
+      const e = document.createElement('i'); e.className = 'spk tw';
+      e.style.cssText = `left:${22 + Math.random() * 56}%;top:${18 + Math.random() * 58}%;--s:${8 + Math.random() * 12}px;--d:${1.4 + Math.random() * 1.6}s;--dl:${-Math.random() * 3}s;background:${i % 2 ? '#ffffff' : '#fde047'}`;
+      L.append(e);
+    }
+  }
+  function showBanner(shiny, isNew, text) {
+    const b = $('banner');
+    b.textContent = text || [shiny && 'SHINY!', isNew && 'NEW POKÉDEX ENTRY!'].filter(Boolean).join('\n');
+    b.classList.remove('hidden', 'banner-pop'); void b.offsetWidth; b.classList.add('banner-pop');
+    playSound(shiny ? 'shiny' : 'newdex');
+    if (shiny) sparkleBurst(34); // sterretjes vliegen uit de Pokémon, zoals in de games
+    setTimeout(() => b.classList.add('hidden'), 3200);
+  }
+
+  function showPokemon(text) {
+    const c = state.current, sprite = $('pkmn-sprite'), badge = $('rarity-badge');
+    $('trainer-name').textContent = 'WILD ENCOUNTER'; $('trainer-lv').innerHTML = ''; $('trainer-buddy').classList.add('hidden');
+    $('pkmn-name').textContent = c.name;
+    $('pkmn-types').textContent = `TYPE: ${c.types}`;
+    updateInfo(c, rateFor(c, BALLS.poke), '—');
+    badge.className = 'text-[12px] px-2 py-0.5 rounded border border-black uppercase font-bold ' +
+      ({ LEGENDARY: 'bg-amber-400 text-amber-950 animate-pulse', EPIC: 'bg-purple-500 text-white', RARE: 'bg-blue-500 text-white' }[c.rarity] || 'bg-gray-200 text-gray-800');
+    badge.textContent = c.rarity;
+    $('shiny-tag').classList.toggle('hidden', !c.isShiny);
+    sprite.className = 'w-32 h-32 sm:w-36 sm:h-36 object-contain relative z-10 transition-opacity duration-300 ' + 'sprite-float';
+    sprite.onerror = () => { sprite.onerror = null; if (c.fallback) sprite.src = c.fallback; };
+    sprite.src = c.sprite; sprite.style.opacity = '1';
+    $('pokeball-sprite').classList.add('hidden'); $('pokeball-sprite').style.filter = '';
+    $('battle-dialogue').textContent = text || `A wild ${c.name} appeared!`;
+    $('catch-card').classList.remove('hidden');
+    $('catch-card').classList.toggle('shiny-card', !!c.isShiny);
+    sparkleTwinkle(!!c.isShiny);
+    if (c.isShiny) nextHint();
+    if (c.isShiny && !text) { sparkleBurst(34); playSound('shiny'); } // alleen de sterren, geen banner
+  }
+
+  // ---------- WORP ----------
+  function throwBall(job) {
+    const c = state.current, ball = BALLS[job.ball] || BALLS.poke, rate = rateFor(c, ball);
+    state.lastThrowAt = Date.now(); setCta(`${job.trainer} gooit een ${ball.label}!`); sparkleTwinkle(false);
+    const d = { job, trainer: job.trainer, ball, isCaught: Math.random() < rate };
+    const ballEl = $('pokeball-sprite');
+    $('trainer-name').textContent = d.trainer.toUpperCase(); setLevelLabel(viewerInfo(job)); setBuddy(job);
+    updateInfo(c, rate, ball.name);
+    ballEl.src = ball.img;
+    $('battle-dialogue').textContent = `${d.trainer} threw a ${ball.name}!`;
+    playSound('throw');
+    ballEl.classList.remove('hidden', 'animate-wiggle');
+    ballEl.classList.add('animate-throw');
+    setTimeout(() => {
+      $('pkmn-sprite').style.opacity = '0';
+      ballEl.classList.remove('animate-throw');
+      ballEl.classList.add('animate-drop'); playSound('wiggle'); // bal landt en stuitert
+      // Bij een vangst altijd 3 wiebels; bij een misser 1, 2 of 3, zodat kijkers het tot het laatst niet weten.
+      const total = d.isCaught ? 3 : (r => (r < 0.25 ? 1 : r < 0.65 ? 2 : 3))(Math.random());
+      setTimeout(() => { ballEl.classList.remove('animate-drop'); wiggle(0, total, d); }, 750);
+    }, 800);
+  }
+
+  function wiggle(i, total, d) {
+    if (i >= total) return setTimeout(() => finishThrow(d), 1300); // korte stilte voor het resultaat
+    setTimeout(() => {
+      const ballEl = $('pokeball-sprite');
+      playSound('wiggle');
+      ballEl.classList.remove('animate-wiggle'); void ballEl.offsetWidth; ballEl.classList.add('animate-wiggle');
+      $('battle-dialogue').textContent = '. '.repeat(i + 1);
+      wiggle(i + 1, total, d);
+    }, i === 0 ? 300 : 1100);
+  }
+
+  function finishThrow(d) {
+    const c = state.current, ballEl = $('pokeball-sprite'), dlg = $('battle-dialogue');
+    const isNew = d.isCaught && !state.caught.has(c.id); // nog niet in de Pokédex van de community
+    if (d.isCaught) recordCatch(c, d);
+    const prog = recordThrow(c, d, isNew); // ook missers: voor de statistieken en de levels
+    logCatch(d.trainer, c.name, c.isShiny, d.isCaught, prog && prog.after);
+    if (prog) setLevelLabel(prog.after);
+    const xpTxt = prog ? (prog.gain > 0 ? ` +${prog.gain} XP` : ' (dagmax XP)') : '';
+    setCta((d.isCaught ? `${d.trainer} ving ${c.name}!` : 'Bijna! Wie gooit er nu?') + xpTxt);
+    if (prog && (prog.after.L > prog.before.L)) { // level-up (en eventueel een nieuwe rank) als aparte melding
+      const rankUp = prog.after.rank.name !== prog.before.rank.name;
+      setTimeout(() => showBanner(false, false, `LEVEL UP! LV ${prog.after.L}` + (rankUp ? `\nNIEUWE RANK: ${prog.after.rank.name.toUpperCase()}` : '')), d.isCaught && (c.isShiny || isNew) ? 3500 : 800);
+    }
+    if (d.job.redemption) updateRedemption(d.job, 'FULFILLED'); // punten zijn besteed, ook bij een misser
+
+    if (d.isCaught) {
+      playSound('click'); setTimeout(() => playSound('success'), 400); if (c.isShiny || isNew) showBanner(c.isShiny, isNew);
+      dlg.textContent = `Gotcha! ${c.name} was caught!`;
+      ballEl.classList.remove('animate-wiggle'); ballEl.style.filter = 'drop-shadow(0 0 10px gold)';
+      ballEl.classList.add('animate-bounce');
+      state.current = null; cfg.current = null; save();
+      setTimeout(async () => {
+        ballEl.classList.remove('animate-bounce');
+        try { await spawnPokemon(); } catch (e) { console.error(e); ensureSpawn(); }
+        state.busy = false; processQueue();
+      }, 3500);
+    } else {
+      playSound('flee');
+      ballEl.classList.add('hidden');
+      { const sp = $('pkmn-sprite'); sp.style.opacity = '1'; sp.classList.remove('pop-out'); void sp.offsetWidth; sp.classList.add('pop-out'); } // Pokémon springt uit de bal
+      dlg.textContent = `Oh no! ${c.name} broke free!`;
+      c.misses = (c.misses || 0) + 1; cfg.current = { id: c.id, isShiny: c.isShiny, misses: c.misses }; save(); // bonus onthouden
+      setTimeout(() => { showPokemon(`${c.name} is still here!`); state.busy = false; processQueue(); }, 2500);
+    }
+  }
+
+  function logCatch(trainer, pokemon, isShiny, ok, lv) {
+    const item = document.createElement('div');
+    item.className = `p-1.5 rounded border-l-4 bg-black/60 ${ok ? 'border-green-500 text-white' : 'border-red-500 text-gray-400'} flex justify-between items-center font-bold shadow`;
+    const left = document.createElement('span'); left.className = 'truncate';
+    const who = document.createElement('span'); who.className = 'text-yellow-400'; who.textContent = trainer; // textContent: geen HTML-injectie via usernames
+    left.append(who);
+    if (lv) { const l = document.createElement('span'); l.innerHTML = XPSYS.labelHTML(lv); left.append(' ', l); }
+    left.append(`: ${isShiny ? 'SHINY ' : ''}${pokemon}`);
+    const tag = document.createElement('span'); tag.className = 'text-[10px] px-1 bg-gray-800 rounded'; tag.textContent = ok ? 'CAUGHT' : 'MISS';
+    item.append(left, tag);
+    const feed = $('recent-feed'); feed.prepend(item);
+    while (feed.children.length > 4) feed.removeChild(feed.lastChild);
+  }
+
+  // ---------- TWITCH: LOGIN & API ----------
+  function loginTwitch() {
+    const clientId = $('client-id').value.trim();
+    if (location.protocol === 'file:') return alert('Login-redirect werkt niet vanaf een bestand (file://). Host de pagina (bijv. GitHub Pages of http://localhost) of plak handmatig een token.');
+    if (!clientId) return alert('Vul eerst het Client ID van je Twitch-app in (zie "Eigen Twitch-app").');
+    cfg.clientId = clientId; save();
+    const redirect = location.origin + location.pathname;
+    location.href = 'https://id.twitch.tv/oauth2/authorize?response_type=token' +
+      `&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirect)}` +
+      `&scope=${encodeURIComponent('channel:read:redemptions channel:manage:redemptions')}`;
+  }
+
+  async function api(path, opts = {}) {
+    return fetch('https://api.twitch.tv/helix/' + path, { ...opts, headers: {
+      'Client-ID': auth.clientId, 'Authorization': 'Bearer ' + cfg.token, 'Content-Type': 'application/json' } });
+  }
+
+  async function initAuth() {
+    if (!cfg.token) { auth = null; return false; }
+    try {
+      const r = await fetch('https://id.twitch.tv/oauth2/validate', { headers: { Authorization: 'OAuth ' + cfg.token } });
+      if (!r.ok) throw new Error('invalid');
+      const j = await r.json();
+      auth = { clientId: j.client_id, userId: j.user_id, login: j.login, scopes: j.scopes || [] };
+      const canRead = auth.scopes.includes('channel:read:redemptions') || auth.scopes.includes('channel:manage:redemptions');
+      const mins = Math.round(j.expires_in / 60), soon = j.expires_in > 0 && j.expires_in < 3 * 86400;
+      const left = !j.expires_in ? 'onbeperkt' : mins >= 2880 ? `${Math.round(mins / 1440)} dagen` : mins >= 120 ? `${Math.round(mins / 60)} uur` : `${mins} min`;
+      setStatus('tw-status', canRead
+        ? `Ingelogd als ${j.login} · token nog ${left} geldig${soon ? ' — verloopt binnenkort, maak een nieuw token' : ''}`
+        : `Ingelogd als ${j.login}, maar scope channel:read:redemptions ontbreekt`, canRead && !soon ? 'ok' : 'warn');
+      await loadRewards();
+      return canRead;
+    } catch {
+      auth = null; setStatus('tw-status', 'Token ongeldig of verlopen — log opnieuw in', 'err'); return false;
+    }
+  }
+
+  function buildBallRows() {
+    cfg.costs = cfg.costs || {}; cfg.rewards = cfg.rewards || {};
+    $('ball-rows').innerHTML = Object.entries(BALLS).map(([k, b]) =>
+      `<div class="flex gap-2 items-center"><span class="w-24 text-gray-300">${b.label}</span>` +
+      `<input id="cost-${k}" type="number" min="1" value="${cfg.costs[k] || b.cost}" class="inp w-20">` +
+      `<select id="sel-${k}" class="inp flex-1"><option value="">— kies reward —</option></select></div>`).join('');
+    for (const k in BALLS) {
+      $('cost-' + k).onchange = e => { cfg.costs[k] = parseInt(e.target.value, 10) || BALLS[k].cost; save(); };
+      $('sel-' + k).onchange = e => { cfg.rewards[k] = e.target.value; save(); };
+    }
+  }
+
+  async function loadRewards() {
+    if (!auth) return;
+    try {
+      const r = await api(`channel_points/custom_rewards?broadcaster_id=${auth.userId}`);
+      if (!r.ok) throw new Error((await r.json()).message || r.status);
+      const list = (await r.json()).data || [];
+      for (const k in BALLS) {
+        const sel = $('sel-' + k);
+        sel.innerHTML = '<option value="">— kies reward —</option>';
+        list.forEach(rw => { const o = document.createElement('option'); o.value = rw.id; o.textContent = `${rw.title} (${rw.cost})`; sel.append(o); });
+        sel.value = cfg.rewards[k] || '';
+        if (sel.value !== (cfg.rewards[k] || '')) { cfg.rewards[k] = ''; save(); } // reward bestaat niet meer
+      }
+    } catch (e) { setStatus('tw-status', 'Rewards laden mislukt: ' + e.message, 'err'); }
+  }
+
+  // Maakt alleen de ontbrekende rewards aan. Alleen rewards die via ónze app zijn gemaakt kunnen we automatisch afronden/terugbetalen.
+  async function createRewards() {
+    if (!auth && !(await initAuth())) return alert('Eerst inloggen / token invullen.');
+    if (!auth.scopes.includes('channel:manage:redemptions')) return alert('Token mist scope channel:manage:redemptions.');
+    const made = [], failed = [];
+    for (const [k, b] of Object.entries(BALLS)) {
+      if (cfg.rewards[k]) continue;
+      const cost = parseInt($('cost-' + k).value, 10) || b.cost;
+      const r = await api(`channel_points/custom_rewards?broadcaster_id=${auth.userId}`, { method: 'POST', body: JSON.stringify({
+        title: `Gooi een ${b.label}`, cost, prompt: `Gooi een ${b.label} en probeer een willekeurige Pokémon te vangen!`,
+        is_enabled: true, should_redemptions_skip_request_queue: false }) });
+      const j = await r.json();
+      if (r.ok) { cfg.rewards[k] = j.data[0].id; made.push(b.label); }
+      else failed.push(`${b.label}: ${j.message || r.status}`);
+    }
+    save(); await loadRewards();
+    setStatus('tw-status', failed.length ? 'Mislukt: ' + failed.join(' | ') : made.length ? `Aangemaakt: ${made.join(', ')}` : 'Alle rewards bestaan al', failed.length ? 'err' : 'ok');
+  }
+
+  async function updateRedemption(job, status) {
+    if (!auth || !job.redemption) return;
+    try {
+      const { id, rewardId } = job.redemption;
+      const r = await api(`channel_points/custom_rewards/redemptions?id=${id}&broadcaster_id=${auth.userId}&reward_id=${rewardId}`,
+        { method: 'PATCH', body: JSON.stringify({ status }) });
+      if (!r.ok) console.warn('Redemption status niet gezet (reward niet via deze app gemaakt?)', await r.text());
+    } catch (e) { console.warn(e); }
+  }
+
+  // ---------- TWITCH: EVENTSUB (kanaalpunten) ----------
+  const ES_URL = 'wss://eventsub.wss.twitch.tv/ws';
+
+  function openEventSub(url = ES_URL, old = null) {
+    const ws = new WebSocket(url);
+    let timeoutMs = 15000;
+    const arm = () => { clearTimeout(state.watchdog); state.watchdog = setTimeout(() => ws.close(), timeoutMs); };
+
+    ws.onmessage = async ev => {
+      const m = JSON.parse(ev.data), type = m.metadata?.message_type;
+      if (m.metadata?.message_id) { if (state.seen.has(m.metadata.message_id)) return; state.seen.add(m.metadata.message_id); if (state.seen.size > 200) state.seen.clear(); }
+      if (ws === state.es) arm();
+
+      if (type === 'session_welcome') {
+        timeoutMs = ((m.payload.session.keepalive_timeout_seconds || 10) + 5) * 1000;
+        state.es = ws; arm();
+        if (old) { old.onclose = null; old.close(); setStatus('es-status', 'Kanaalpunten: actief (herverbonden)', 'ok'); return; } // abonnement blijft bij reconnect bestaan
+        const cond = { broadcaster_user_id: auth.userId };
+        const r = await api('eventsub/subscriptions', { method: 'POST', body: JSON.stringify({
+          type: 'channel.channel_points_custom_reward_redemption.add', version: '1', condition: cond,
+          transport: { method: 'websocket', session_id: m.payload.session.id } }) });
+        if (r.ok) {
+          setStatus('es-status', 'Kanaalpunten: actief, wacht op redemptions!', 'ok');
+          if (state.streamMode || state.manualConnect) { // alleen de echte overlay (of een handmatige klik) beheert de rewards
+            await setRewardsPaused(false);
+            const n = await recoverMissed();
+            if (n) setStatus('es-status', `Kanaalpunten: actief, ${n} gemiste redemption(s) opgepakt`, 'ok');
+          }
+        }
+        else { setStatus('es-status', 'Abonnement mislukt: ' + ((await r.json()).message || r.status), 'err'); state.esWanted = false; ws.close(); }
+      }
+      else if (type === 'session_reconnect') openEventSub(m.payload.session.reconnect_url, ws);
+      else if (type === 'revocation') setStatus('es-status', 'Abonnement ingetrokken door Twitch (token/reward?)', 'err');
+      else if (type === 'notification') {
+        const e = m.payload.event;
+        const ball = Object.keys(BALLS).find(k => cfg.rewards[k] === e.reward.id);
+        if (!ball) return; // andere reward, negeren
+        if (state.handled.has(e.id)) return; state.handled.add(e.id);
+        enqueue({ trainer: e.user_name || 'Viewer', uid: e.user_id, ball, redemption: { id: e.id, rewardId: e.reward.id } });
+      }
+    };
+    ws.onclose = () => {
+      if (ws !== state.es && !old) return;
+      clearTimeout(state.watchdog);
+      if (state.esWanted) { setStatus('es-status', 'Verbinding verbroken, opnieuw proberen…', 'warn'); setTimeout(() => state.esWanted && openEventSub(), 3000); }
+    };
+    ws.onerror = () => setStatus('es-status', 'WebSocket-fout', 'err');
+  }
+
+
+  // ---------- PUBLIEKE POKÉDEX: public.json (zonder Twitch-id's en punten) naar de publieke repo ----------
+  async function publishPublic(manual) {
+    const pub = (cfg.pubRepo || '').trim();
+    if (!ghOn() || !pub) { if (manual) setStatus('pub-status', 'Vul eerst de data-repo, het token en de publieke repo in', 'warn'); return; }
+    if (state.publishing) return; state.publishing = true;
+    try {
+      const [c, t, p] = await Promise.all([ghRead(DEX_FILE), ghRead(THROWS_FILE), ghRead('profiles.json')]);
+      const snap = XPSYS.publicSnapshot(t.list, c.list, Array.isArray(p.list) ? {} : p.list, (cfg.pubHide || '').split(','));
+      const r = await ghFetch('contents/public.json', { repo: pub });
+      let sha = null, same = false;
+      if (r.ok) { const j = await r.json(); sha = j.sha; try { same = JSON.stringify({ ...JSON.parse(b64dec(j.content)), t: 0 }) === JSON.stringify({ ...snap, t: 0 }); } catch {} }
+      else if (r.status !== 404) throw new Error(r.status === 401 ? 'token ongeldig of verlopen (401)' : 'publieke repo: GitHub ' + r.status);
+      const hhmm = new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+      if (same) return setStatus('pub-status', `Publieke bestand is actueel (${hhmm})`, 'ok');
+      const w = await ghFetch('contents/public.json', { repo: pub, method: 'PUT', body: JSON.stringify({ message: 'Publieke Pokédex bijgewerkt', content: b64enc(JSON.stringify(snap)), ...(sha ? { sha } : {}) }) });
+      if ([401, 403, 404].includes(w.status)) throw new Error('geen schrijfrechten op de publieke repo: voeg die repo toe aan het token (Contents: read and write)');
+      if (!w.ok) throw new Error('GitHub ' + w.status);
+      setStatus('pub-status', `Gepubliceerd: ${snap.viewers.length} kijkers, ${snap.species} soorten (${hhmm})`, 'ok');
+    } catch (e) { setStatus('pub-status', 'Publiceren mislukt: ' + ghErr(e), 'err'); }
+    finally { state.publishing = false; }
+  }
+
+  // ---------- TWITCH: CHAT (!catch, optioneel) ----------
+  // !catch [great|ultra]: gratis worpen (max cfg.chatMax per persoon per stream) of een cadeau-bal. !gift naam [bal] [aantal]: alleen streamer en mods.
+  // Een 'stream' loopt tot 06:00 Amsterdamse tijd, zodat een late stream niet om middernacht reset. Gratis en cadeau-worpen geven geen XP.
+  const BALL_KEYS = ['poke', 'great', 'ultra'];
+  const streamDay = () => new Date(Date.now() - 6 * 3600e3).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  const chatMax = () => (Number.isFinite(cfg.chatMax) ? cfg.chatMax : 1);
+  const ballKey = t => { t = String(t || '').toLowerCase().replace(/é/g, 'e').replace(/ball$/, ''); return BALL_KEYS.includes(t) ? t : null; };
+  function freeUsed(login) {
+    const day = streamDay();
+    if (!cfg.freeUsed || cfg.freeUsed.day !== day) cfg.freeUsed = { day, n: {} };
+    return cfg.freeUsed.n[login] || 0;
+  }
+  function chatCommand(login, user, uid, tags, text) {
+    const mm = text.trim().match(/^!(catch|vang|pokemon|gift|cadeau)\b\s*(.*)$/i);
+    if (!mm) return;
+    const cmd = mm[1].toLowerCase(), args = mm[2].split(/\s+/).filter(Boolean);
+    if (cmd === 'gift' || cmd === 'cadeau') {
+      const isMod = tags.mod === '1' || /(^|,)(broadcaster|moderator)\//.test(tags.badges || '');
+      if (!isMod) return;
+      const target = (args[0] || '').replace(/^@/, '').toLowerCase();
+      if (!/^\w{1,25}$/.test(target)) return setStatus('chat-status', 'Gift: gebruik !gift naam [poke|great|ultra] [aantal]', 'warn');
+      let ball = 'poke', n = 1;
+      args.slice(1).forEach(a => { if (/^\d+$/.test(a)) n = Math.min(10, Math.max(1, +a)); else if (ballKey(a)) ball = ballKey(a); });
+      cfg.gifts = cfg.gifts || {}; cfg.gifts[target] = cfg.gifts[target] || {};
+      cfg.gifts[target][ball] = (cfg.gifts[target][ball] || 0) + n; save();
+      return setStatus('chat-status', `Cadeau: ${target} kreeg ${n}× ${BALLS[ball].label}`, 'ok');
+    }
+    const now = Date.now();
+    if (now - (state.chatCd.get(login) || 0) < 30000) return; // cooldown tegen spam
+    state.chatCd.set(login, now);
+    const want = ballKey(args[0]), has = b => ((cfg.gifts || {})[login] || {})[b] > 0;
+    let ball = null, how = null;
+    if ((!want || want === 'poke') && freeUsed(login) < chatMax()) { ball = 'poke'; how = 'free'; }
+    if (!how) { const b = want || BALL_KEYS.find(has); if (b && has(b)) { ball = b; how = 'gift'; } }
+    if (!how) return setStatus('chat-status', `${user}: geen gratis worp of cadeau-bal meer`, 'warn');
+    let refund;
+    if (how === 'free') { cfg.freeUsed.n[login] = freeUsed(login) + 1; refund = () => { cfg.freeUsed.n[login] = Math.max(0, freeUsed(login) - 1); save(); }; }
+    else { cfg.gifts[login][ball]--; refund = () => { cfg.gifts[login][ball]++; save(); }; }
+    save();
+    enqueue({ trainer: user, uid, ball, gift: how === 'gift', refund });
+  }
+
+  function connectChat(channel) {
+    if (state.chatWs) { state.chatWs.onclose = null; state.chatWs.close(); }
+    state.chatWanted = true;
+    const ws = state.chatWs = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+    ws.onopen = () => {
+      ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+      ws.send('NICK justinfan' + Math.floor(Math.random() * 89999 + 10000));
+      ws.send('JOIN #' + channel);
+      setStatus('chat-status', `Chat: #${channel} — luistert naar !catch`, 'ok');
+    };
+    ws.onmessage = e => e.data.split('\r\n').forEach(line => {
+      if (!line) return;
+      if (line.startsWith('PING')) return ws.send('PONG :tmi.twitch.tv');
+      const m = line.match(/^@(\S+) :(\w+)!\S+ PRIVMSG #\S+ :(.*)$/);
+      if (!m || !cfg.chatCmd) return;
+      const tags = Object.fromEntries(m[1].split(';').map(s => s.split('=')));
+      const user = tags['display-name'] || m[2];
+      chatCommand(m[2].toLowerCase(), user, tags['user-id'] || null, tags, m[3]);
+    });
+    ws.onclose = () => { if (state.chatWanted) { setStatus('chat-status', 'Chat: opnieuw verbinden…', 'warn'); setTimeout(() => state.chatWanted && connectChat(channel), 3000); } };
+    ws.onerror = () => setStatus('chat-status', 'Chat: fout', 'err');
+  }
+
+  async function connectAll(manual) {
+    if (manual) state.manualConnect = true;
+    if (!auth && !(await initAuth())) return;
+    if (!Object.values(cfg.rewards).some(Boolean)) return setStatus('es-status', 'Kies of maak eerst minstens één reward', 'warn');
+    state.esWanted = true; cfg.autoConnect = true; save();
+    if (state.es) { state.es.onclose = null; state.es.close(); }
+    setStatus('es-status', 'Kanaalpunten: verbinden…', 'warn');
+    openEventSub();
+    if (cfg.chatCmd) connectChat(new URLSearchParams(location.search).get('channel') || auth.login);
+  }
+
+  async function disconnectAll() {
+    await setRewardsPaused(true); state.manualConnect = false;
+    state.esWanted = state.chatWanted = false; cfg.autoConnect = false; save();
+    clearTimeout(state.watchdog);
+    [state.es, state.chatWs].forEach(s => { if (s) { s.onclose = null; s.close(); } });
+    state.es = state.chatWs = null;
+    setStatus('es-status', 'Kanaalpunten: niet verbonden'); setStatus('chat-status', 'Chat: niet verbonden');
+  }
+
+  // ---------- POKÉDEX-OPSLAG (GitHub, privé data-repo) ----------
+  const DEX_FILE = 'catches.json';
+  state.caught = new Set();
+  const normRepo = v => { v = v.trim().replace(/^https?:\/\//, ''); const m = v.match(/^([\w.-]+)\.github\.io\/([\w.-]+)/i);
+    return m ? m[1] + '/' + m[2] : v.replace(/^github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '').split('/').slice(0, 2).join('/'); };
+  const ghOn = () => !!(cfg.ghRepo && cfg.ghToken);
+  const ghFetch = (path, opts = {}) => {
+    const { repo, ...o } = opts; // repo: andere repo dan de data-repo (voor de publieke site)
+    const get = !o.method || o.method === 'GET';
+    const url = `https://api.github.com/repos/${repo || cfg.ghRepo}${path ? '/' + path : ''}` + (get ? (path.includes('?') ? '&' : '?') + '_=' + Date.now() : ''); // cache-buster
+    const headers = { Authorization: 'Bearer ' + cfg.ghToken, Accept: 'application/vnd.github+json' };
+    if (!get) headers['Content-Type'] = 'application/json';
+    return fetch(url, { ...o, headers }).catch(err => { err.message = `Failed to fetch /${path || 'repo'}`; throw err; });
+  };
+  const ghErr = e => /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? `geen verbinding met api.github.com (adblocker, VPN of firewall?) [${e.message}]` : e.message;
+  const b64enc = t => { let s = ''; new TextEncoder().encode(t).forEach(x => s += String.fromCharCode(x)); return btoa(s); };
+  const b64dec = b => new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0)));
+
+  async function ghRead(file = DEX_FILE) {
+    const r = await ghFetch('contents/' + file);
+    const exp = r.headers.get('github-authentication-token-expiration'); // niet altijd uitleesbaar
+    if (exp && exp !== cfg.ghExpires) { cfg.ghExpires = exp; save(); }
+    if (r.status === 404) {
+      if (!(await ghFetch('')).ok) throw new Error('repo niet gevonden of geen toegang');
+      return { list: [], sha: null }; // repo bestaat, bestand nog niet
+    }
+    if (!r.ok) throw new Error(r.status === 401 ? 'token ongeldig of verlopen (401): plak een nieuw GitHub-token' : 'GitHub ' + r.status);
+    const j = await r.json();
+    let b64 = j.content;
+    if (!b64 || j.encoding === 'none') { // bestand > 1 MB: via blob-API
+      const br = await ghFetch('git/blobs/' + j.sha);
+      if (!br.ok) throw new Error('GitHub blob ' + br.status);
+      b64 = (await br.json()).content;
+    }
+    return { list: JSON.parse(b64dec(b64)), sha: j.sha };
+  }
+
+  // Elke vangst komt eerst in cfg.pending (localStorage) en wordt daarna naar GitHub geschreven; mislukt dat, dan wordt het later opnieuw geprobeerd.
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pkmn-catch') : null; // meldt een vangst direct aan top.html
+  function recordCatch(c, d) {
+    const e = { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), id: c.id, name: c.name, shiny: c.isShiny,
+      user: d.trainer, uid: d.job.uid || null, ball: d.job.ball || 'poke', via: d.job.redemption ? 'punten' : 'chat', t: new Date().toISOString() };
+    if (d.job.test) e.test = true;
+    try { if (bc) bc.postMessage(e); } catch {}
+    if (d.job.test) return; // testworpen gaan wel naar top.html (om de weergave te testen) maar worden niet opgeslagen
+    state.caught.add(c.id);
+    cfg.pending = (cfg.pending || []).concat(e); save();
+    flushCatches();
+  }
+
+  async function flushCatches() {
+    if (state.flushing || !ghOn() || !(cfg.pending || []).length) return;
+    state.flushing = true;
+    try {
+      for (let i = 0; i < 3; i++) {
+        const batch = cfg.pending.slice();
+        const { list, sha } = await ghRead();
+        const have = new Set(list.map(e => e.k));
+        const merged = list.concat(batch.filter(e => !have.has(e.k)));
+        const r = await ghFetch('contents/' + DEX_FILE, { method: 'PUT', body: JSON.stringify({
+          message: ('Catch: ' + batch.map(e => e.user + ' → ' + e.name).join(', ')).slice(0, 120),
+          content: b64enc('[\n' + merged.map(e => JSON.stringify(e)).join(',\n') + '\n]'), ...(sha ? { sha } : {}) }) });
+        if (r.ok) {
+          const done = new Set(batch.map(e => e.k));
+          cfg.pending = cfg.pending.filter(e => !done.has(e.k)); save();
+          setStatus('gh-status', `Pokédex bijgewerkt (${merged.length} vangsten)`, 'ok'); break;
+        }
+        if (r.status !== 409 && r.status !== 422) throw new Error('GitHub ' + r.status); // 409/422 = iemand schreef tegelijk, opnieuw lezen
+      }
+    } catch (e) { setStatus('gh-status', `Opslaan mislukt (${ghErr(e)}), blijft in wachtrij`, 'err'); }
+    finally { state.flushing = false; }
+  }
+
+  // Elke worp (niet de testworpen) wordt vastgelegd in throws.json, zodat we later XP, levels en tempo kunnen uitrekenen en bijstellen.
+  const THROWS_FILE = 'throws.json';
+  // Alle worpen (uit GitHub + nog niet weggeschreven) om XP en levels uit te rekenen
+  state.throwsAll = [];
+  const keyOf = job => job.uid || String(job.trainer).toLowerCase();
+  function viewerInfo(job) { return job && !job.test && job.redemption ? XPSYS.stats(state.throwsAll).get(keyOf(job)) || null : null; }
+  function setLevelLabel(o) { $('trainer-lv').innerHTML = o ? XPSYS.labelHTML(o) : ''; }
+  // Buddy's staan in profiles.json (door de streamer gekozen in de dex) en komen als klein plaatje naast de naam
+  state.profiles = {};
+  async function loadProfiles() {
+    if (!ghOn()) return;
+    try { const { list } = await ghRead('profiles.json'); state.profiles = Array.isArray(list) ? {} : list; } catch (e) { console.warn('buddy\'s laden mislukt', e); }
+  }
+  function setBuddy(job) {
+    const el = $('trainer-buddy'), p = job && !job.test ? XPSYS.profileOf(state.profiles, { key: keyOf(job), user: job.trainer }) : null;
+    if (p) { el.src = XPSYS.buddyURL(p.buddy); el.classList.remove('hidden'); } else el.classList.add('hidden');
+  }
+  async function loadThrowsAll() {
+    if (!ghOn()) { state.throwsAll = (cfg.pendingThrows || []).slice(); return; }
+    try {
+      const { list } = await ghRead(THROWS_FILE);
+      const have = new Set(list.map(e => e.k));
+      state.throwsAll = list.concat((cfg.pendingThrows || []).filter(e => !have.has(e.k)));
+    } catch (e) { console.warn('worpen laden mislukt', e); }
+  }
+  function recordThrow(c, d, isNew) {
+    if (d.job.test) return null;
+    const before = viewerInfo(d.job) || { xp: 0, L: 1, rank: XPSYS.rankOf(1) };
+    const via = d.job.redemption ? 'punten' : 'chat', ball = d.job.ball || 'poke';
+    const e = { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: new Date().toISOString(), uid: d.job.uid || null, user: d.trainer,
+      via, ball, id: c.id, r: c.rarity, c: d.isCaught, s: c.isShiny, n: !!isNew, a: c.misses || 0, ...(d.job.gift ? { g: 1 } : {}), ...(d.job.redemption ? { rid: d.job.redemption.id } : {}),
+      p: via === 'punten' ? ((cfg.costs || {})[ball] || (BALLS[ball] || BALLS.poke).cost) : 0 };
+    cfg.pendingThrows = (cfg.pendingThrows || []).concat(e); save();
+    state.throwsAll.push(e);
+    setTimeout(flushThrows, 2500); // iets na de vangst, zodat de twee GitHub-schrijfacties elkaar niet in de weg zitten
+    const after = viewerInfo(d.job);
+    return via === 'punten' && after ? { before, after, gain: after.xp - before.xp } : null; // alleen worpen met punten geven XP
+  }
+  async function flushThrows() {
+    if (state.flushingT || !ghOn() || !(cfg.pendingThrows || []).length) return;
+    state.flushingT = true;
+    try {
+      for (let i = 0; i < 3; i++) {
+        const batch = cfg.pendingThrows.slice();
+        const { list, sha } = await ghRead(THROWS_FILE);
+        const have = new Set(list.map(e => e.k));
+        const merged = list.concat(batch.filter(e => !have.has(e.k)));
+        const r = await ghFetch('contents/' + THROWS_FILE, { method: 'PUT', body: JSON.stringify({
+          message: 'Throws: ' + batch.length,
+          content: b64enc('[\n' + merged.map(e => JSON.stringify(e)).join(',\n') + '\n]'), ...(sha ? { sha } : {}) }) });
+        if (r.ok) { const done = new Set(batch.map(e => e.k)); cfg.pendingThrows = cfg.pendingThrows.filter(e => !done.has(e.k)); save(); break; }
+        if (r.status !== 409 && r.status !== 422) throw new Error('GitHub ' + r.status);
+      }
+    } catch (e) { setStatus('gh-status', `Worpen opslaan mislukt (${ghErr(e)}), blijft in wachtrij`, 'err'); }
+    finally { state.flushingT = false; }
+  }
+
+  // Slot tegen dubbel gooien: staat de overlay op twee plekken open, dan krijgen beide dezelfde redemption. Wie hem het eerst in claims.json (data-repo) zet, gooit; de ander slaat hem over.
+  // Lezen en schrijven met sha is atomair: een tweede schrijver op dezelfde versie krijgt 409/422 en leest opnieuw. Lukt GitHub niet, dan wordt er gewoon gegooid (zoals voorheen).
+  // Een claim ouder dan 5 minuten mag worden overgenomen: dan is de worp afgebroken (bijv. OBS gecrasht) en pakt recoverMissed hem alsnog op.
+  const CLAIMS_FILE = 'claims.json', INSTANCE = Math.random().toString(36).slice(2, 10), CLAIM_STALE = 5 * 60e3;
+  async function claimRedemption(rid) {
+    if (!rid || !ghOn()) return true;
+    if (document.hidden) await sleep(5000); // een verborgen tab loopt vertraagd: de zichtbare overlay gaat voor
+    try {
+      for (let i = 0; i < 4; i++) {
+        const { list, sha } = await ghRead(CLAIMS_FILE);
+        const cur = Array.isArray(list) ? list : [], mine = cur.find(c => c.rid === rid);
+        if (mine && (mine.by === INSTANCE || Date.now() - Date.parse(mine.t) < CLAIM_STALE)) return mine.by === INSTANCE;
+        const merged = cur.filter(c => c.rid !== rid && Date.now() - Date.parse(c.t) < 3 * 86400e3).concat({ rid, by: INSTANCE, t: new Date().toISOString() }).slice(-200);
+        const r = await ghFetch('contents/' + CLAIMS_FILE, { method: 'PUT', body: JSON.stringify({ message: 'Claim', content: b64enc(JSON.stringify(merged)), ...(sha ? { sha } : {}) }) });
+        if (r.ok) return true;
+        if (r.status !== 409 && r.status !== 422) throw new Error('GitHub ' + r.status);
+      }
+    } catch (e) { console.warn('Claim mislukt, gooit toch', e); }
+    return true;
+  }
+  // Stilletjes bijhouden welke soorten de community al heeft (ook van een ander apparaat), zodat "nieuw in de Pokédex" klopt
+  async function refreshCaught() {
+    if (!ghOn()) return;
+    try { const { list } = await ghRead(); list.forEach(e => state.caught.add(e.id)); } catch {}
+  }
+
+  async function loadDexSet() {
+    (cfg.pending || []).forEach(e => state.caught.add(e.id));
+    if (!ghOn()) return;
+    try {
+      const { list } = await ghRead();
+      list.forEach(e => state.caught.add(e.id));
+      setStatus('gh-status', `Verbonden: ${list.length} vangsten, ${state.caught.size} verschillende Pokémon${ghExpiryText()}`, 'ok');
+      if (state.current) $('meta-line').textContent = metaText(state.current);
+    } catch (e) { setStatus('gh-status', 'Lezen mislukt: ' + ghErr(e), 'err'); }
+  }
+  async function testGithub() {
+    // Waarden direct uit de velden lezen, zodat opslaan niet afhangt van het verlaten van het veld
+    cfg.ghRepo = normRepo($('gh-repo').value); $('gh-repo').value = cfg.ghRepo;
+    cfg.ghToken = $('gh-token').value.trim(); save();
+    if (!ghOn()) return setStatus('gh-status', 'Vul eerst de repo én het token in', 'warn');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.ghRepo)) return setStatus('gh-status', 'Repo moet er zo uitzien: gebruikersnaam/reponaam', 'err');
+    setStatus('gh-status', 'Testen…', 'warn');
+    await loadDexSet(); flushCatches();
+  }
+
+  // 25% van de spawns kiest uit Pokémon die de community nog niet heeft; de rest is volledig willekeurig.
+  function pickId() {
+    if (Math.random() < 0.25 && state.caught.size < 1025) {
+      const missing = []; for (let i = 1; i <= 1025; i++) if (!state.caught.has(i)) missing.push(i);
+      return missing[Math.floor(Math.random() * missing.length)];
+    }
+    return Math.floor(Math.random() * 1025) + 1;
+  }
+
+  // ---------- INSTELLINGEN OVERZETTEN (laptop → stream-pc) ----------
+  // De instellingen gaan in het #-deel van de link. Dat deel wordt nooit naar een server gestuurd en de pagina haalt het bij het laden direct weer uit de adresbalk.
+  const b64u = o => b64enc(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = t => JSON.parse(b64dec(t.replace(/-/g, '+').replace(/_/g, '/')));
+  async function copyText(t, what) {
+    try { await navigator.clipboard.writeText(t); alert(what + ' gekopieerd. Behandel hem als een wachtwoord.'); }
+    catch { prompt('Kopieer deze link (Ctrl+C):', t); }
+  }
+  function copyObsLink() {
+    const o = { autoConnect: true };
+    ['token', 'clientId', 'rewards', 'costs', 'chatCmd', 'ghRepo', 'ghToken'].forEach(k => { if (cfg[k] !== undefined) o[k] = cfg[k]; });
+    copyText(location.origin + location.pathname + '?overlay=1#cfg=' + b64u(o), 'OBS-link');
+  }
+  function copyDexLink(page = 'dex.html') {
+    copyText(location.origin + location.pathname.replace(/[^/]*$/, '') + page + '#cfg=' + b64u({ ghRepo: cfg.ghRepo, ghToken: cfg.ghToken }), 'Pokédex-link');
+  }
+
+  // ---------- BETROUWBAARHEID: rewards pauzeren, gemiste redemptions, token-verloop ----------
+  // Let op: Twitch laat apps alleen rewards pauzeren en uitlezen die ze zelf hebben aangemaakt ("Maak ontbrekende rewards aan").
+  state.handled = new Set();
+
+  async function setRewardsPaused(paused) {
+    if (!auth || cfg.autoPause === false) return;
+    for (const id of Object.values(cfg.rewards || {}).filter(Boolean)) {
+      try {
+        const r = await api(`channel_points/custom_rewards?broadcaster_id=${auth.userId}&id=${id}`, { method: 'PATCH', body: JSON.stringify({ is_paused: paused }) });
+        if (r.status === 403) state.notManageable = true;
+      } catch {}
+    }
+    if (state.notManageable) setStatus('tw-status', 'Let op: rewards die niet via de overlay zijn aangemaakt kunnen niet automatisch gepauzeerd of hersteld worden', 'warn');
+  }
+
+  async function recoverMissed() {
+    let n = 0;
+    for (const [ball, rewardId] of Object.entries(cfg.rewards || {})) {
+      if (!rewardId) continue;
+      try {
+        const r = await api(`channel_points/custom_rewards/redemptions?broadcaster_id=${auth.userId}&reward_id=${rewardId}&status=UNFULFILLED&first=50`);
+        if (!r.ok) { if (r.status === 403) state.notManageable = true; continue; }
+        const list = ((await r.json()).data || []).sort((a, b) => (a.redeemed_at < b.redeemed_at ? -1 : 1));
+        for (const e of list) {
+          if (state.handled.has(e.id)) continue;
+          state.handled.add(e.id);
+          enqueue({ trainer: e.user_name || 'Viewer', uid: e.user_id, ball, redemption: { id: e.id, rewardId } });
+          n++;
+        }
+      } catch {}
+    }
+    return n;
+  }
+
+  // Sluit OBS de pagina, dan worden de rewards (zo goed mogelijk) gepauzeerd. Alleen in de echte overlay (?overlay=1), niet op je laptop.
+  window.addEventListener('pagehide', () => {
+    if (!auth || !state.streamMode || !state.esWanted || cfg.autoPause === false) return;
+    Object.values(cfg.rewards || {}).filter(Boolean).forEach(id => fetch(`https://api.twitch.tv/helix/channel_points/custom_rewards?broadcaster_id=${auth.userId}&id=${id}`, {
+      method: 'PATCH', keepalive: true, body: JSON.stringify({ is_paused: true }),
+      headers: { 'Client-ID': auth.clientId, 'Authorization': 'Bearer ' + cfg.token, 'Content-Type': 'application/json' } }).catch(() => {}));
+  });
+
+  function ghExpiryText() {
+    if (!cfg.ghExpires) return '';
+    const t = Date.parse(cfg.ghExpires.replace(' UTC', 'Z').replace(' ', 'T')); if (isNaN(t)) return '';
+    const d = Math.ceil((t - Date.now()) / 86400000);
+    return ` · GitHub-token nog ${d} dagen${d < 14 ? ' (bijna verlopen!)' : ''}`;
+  }
+
+  // ---------- Uitleg voor nieuwe kijkers: korte, wisselende tekst in een grote balk ----------
+  const hintList = () => {
+    const p = k => (cfg.costs || {})[k] || BALLS[k].cost;
+    if (document.body.classList.contains('mini')) return ['Gooi een bal met je kanaalpunten', `Poké ${p('poke')} · Great ${p('great')} · Ultra ${p('ultra')} punten`, 'Betere bal = meer kans', 'Misser? Volgende worp wordt makkelijker'];
+    return ['Vang deze Pokémon! Gebruik je kanaalpunten', '1. Tik op kanaalpunten naast de chat. 2. Kies een bal',
+      `Poké Ball ${p('poke')} · Great Ball ${p('great')} · Ultra Ball ${p('ultra')} punten`, 'Betere bal = meer kans op een vangst', 'Elke misser maakt de volgende worp makkelijker'];
+  };
+  function setCta(t) { // vaste hoogte: lange teksten krijgen een kleiner lettertype zodat ze in 2 regels passen
+    const mini = document.body.classList.contains('mini');
+    $('cta-text').textContent = t;
+    $('cta').style.fontSize = mini ? (t.length > 38 ? '30px' : '38px') : (t.length > 44 ? '12px' : '14px');
+  }
+  let hintI = 0;
+  function nextHint() {
+    if (state.current && state.current.isShiny) { setCta(document.body.classList.contains('mini') ? 'SHINY! Vang hem nu!' : 'Een SHINY Pokémon! Vang hem nu!'); return; }
+    const l = hintList(); setCta(l[hintI++ % l.length]);
+  }
+  setInterval(() => { if (!state.busy) nextHint(); }, 7000);
+
+  // ---------- UI ----------
+  function toggleOverlayMode() {
+    state.overlayOnly = !state.overlayOnly;
+    $('control-panel').classList.toggle('hidden', state.overlayOnly);
+    document.documentElement.style.overflowY = state.overlayOnly ? 'hidden' : ''; // geen scrollbalk in OBS
+    $('show-panel-btn').classList.toggle('hidden', !state.overlayOnly);
+  }
+
+  function testTrigger(type) {
+    if (type === 'throw') {
+      const names = ['AshKetchum', 'Red', 'Misty', 'Brock', 'GaryOak', 'TwitchViewer'], balls = Object.keys(BALLS);
+      enqueue({ trainer: names[Math.floor(Math.random() * names.length)], ball: balls[Math.floor(Math.random() * balls.length)], test: true });
+    } else if (!state.busy) spawnPokemon(type).catch(console.error); // nieuwe Pokémon forceren (alleen als er geen worp bezig is)
+  }
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    // Token uit OAuth-redirect (#access_token=...) oppakken en direct uit de URL halen
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (hash.get('access_token')) {
+      cfg.token = hash.get('access_token'); save();
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+    if (hash.get('cfg')) { // instellingen uit een gekopieerde link overnemen
+      try { Object.assign(cfg, unb64u(hash.get('cfg'))); save(); } catch (e) { console.warn('Ongeldige instellingen-link', e); }
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    if (cfg.costs && cfg.costs.poke === 100) { cfg.costs.poke = 50; save(); } // oude Poké Ball-prijs (100) uit de opgeslagen instellingen of een oude link wordt 50
+    $('redirect-hint').textContent = location.protocol === 'file:' ? '(niet beschikbaar vanaf file://, host de pagina of plak een token)' : location.origin + location.pathname;
+    buildBallRows();
+    $('client-id').value = cfg.clientId || '';
+    $('token').value = cfg.token || '';
+    $('opt-chat').checked = !!cfg.chatCmd;
+    $('chat-max').value = chatMax();
+
+    $('client-id').onchange = e => { cfg.clientId = e.target.value.trim(); save(); };
+    $('token').onchange = async e => { cfg.token = e.target.value.trim(); save(); await initAuth(); };
+    $('opt-chat').onchange = e => { cfg.chatCmd = e.target.checked; save(); };
+    $('chat-max').onchange = e => { cfg.chatMax = Math.max(0, parseInt(e.target.value, 10) || 0); e.target.value = cfg.chatMax; save(); };
+    $('opt-pause').checked = cfg.autoPause !== false;
+    renderAudioBtn(); nextHint();
+    $('opt-pause').onchange = e => { cfg.autoPause = e.target.checked; save(); };
+    $('gh-repo').value = cfg.ghRepo || ''; $('gh-token').value = cfg.ghToken || '';
+    $('gh-repo').onchange = e => { cfg.ghRepo = normRepo(e.target.value); e.target.value = cfg.ghRepo; save(); };
+    $('gh-token').onchange = e => { cfg.ghToken = e.target.value.trim(); save(); };
+    $('pub-repo').value = cfg.pubRepo || ''; $('pub-hide').value = cfg.pubHide || '';
+    $('pub-repo').onchange = e => { cfg.pubRepo = normRepo(e.target.value); e.target.value = cfg.pubRepo; save(); };
+    $('pub-hide').onchange = e => { cfg.pubHide = e.target.value; save(); };
+
+    const params = new URLSearchParams(location.search);
+    state.streamMode = params.get('overlay') === '1';
+    if (params.get('mini') === '1') document.body.classList.add('mini');
+    const zoom = parseFloat(params.get('zoom')); if (zoom > 0.3 && zoom < 4) document.body.style.zoom = zoom; // ?zoom=1.3 maakt alles groter
+    if (params.get('overlay') === '1' || params.get('clean') === '1') toggleOverlayMode();
+
+    ensureSpawn(); // direct een Pokémon in beeld, ook zonder Twitch-verbinding
+    loadDexSet(); loadProfiles(); setTimeout(publishPublic, 30000);
+    let tick = 0; setInterval(() => { flushCatches(); flushThrows(); loadProfiles(); if (++tick % 5 === 0) publishPublic(); }, 60000); // publieke Pokédex: elke 5 minuten (alleen als er iets veranderd is)
+    loadThrowsAll(); setInterval(() => { loadThrowsAll(); refreshCaught(); }, 300000);
+    if (await initAuth() && cfg.autoConnect && state.streamMode && Object.values(cfg.rewards).some(Boolean)) connectAll(); // alleen automatisch verbinden in de echte overlay
+    else if (params.get('channel') && cfg.chatCmd) connectChat(params.get('channel'));
+  });
+</script>
+</body>
+</html>
