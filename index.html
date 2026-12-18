@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VeluweBuddy - Wandelbuddy Veluwe</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        forest: {
+                            900: '#12261c',
+                            800: '#1b3a2b',
+                            700: '#25523c',
+                            600: '#2f6b4e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+        body.theme-nature {
+            background-color: #f2f6f3;
+            color: #13221a;
+        }
+        .theme-nature .card {
+            background-color: #ffffff;
+            border: 1px solid #dce6df;
+            box-shadow: 0 2px 10px rgba(18, 38, 28, 0.04);
+        }
+        .theme-nature .card-muted {
+            background-color: #eaf0ec;
+            border: 1px solid #d5e0d8;
+        }
+        .theme-nature .text-muted { color: #52685b; }
+        .theme-nature .text-accent { color: #1b3a2b; }
+        .theme-nature .bg-accent { background-color: #1b3a2b; color: #ffffff; }
+        .theme-nature .nav-bar {
+            background-color: rgba(255, 255, 255, 0.95);
+            border-top: 1px solid #d5e0d8;
+            backdrop-filter: blur(10px);
+        }
+
+        body.theme-oled {
+            background-color: #000000;
+            color: #d8e8de;
+        }
+        .theme-oled .card {
+            background-color: #000000;
+            border: 1px solid #1b2f23;
+        }
+        .theme-oled .card-muted {
+            background-color: #060b08;
+            border: 1px solid #15241b;
+        }
+        .theme-oled .text-muted { color: #769481; }
+        .theme-oled .text-accent { color: #63c789; }
+        .theme-oled .bg-accent { background-color: #163e29; color: #dcf6e6; border: 1px solid #2e754e; }
+        .theme-oled .nav-bar {
+            background-color: #000000;
+            border-top: 1px solid #1b2f23;
+        }
+        .theme-oled input, .theme-oled select, .theme-oled textarea {
+            background-color: #070d09 !important;
+            color: #d8e8de !important;
+            border-color: #1b2f23 !important;
+        }
+        .theme-oled .leaflet-tile-pane {
+            filter: brightness(0.72) contrast(1.08);
+        }
+
+        .tabular { font-variant-numeric: tabular-nums; }
+        #buddy-leaflet-map { width: 100%; height: 220px; z-index: 1; }
+        .leaflet-control-attribution { font-size: 9px !important; }
+    </style>
+</head>
+<body class="theme-nature min-h-screen pb-24 antialiased select-none">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 px-4 pt-3 pb-2.5 flex items-center justify-between" style="background: inherit;">
+        <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-accent flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3L7 10h3l-4 7h12l-4-7h3L12 3z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 17v4"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base font-extrabold tracking-tight leading-tight">VeluweBuddy</h1>
+                <p id="header-area-label" class="text-xs text-muted">Hoog Soeren • 0 MB track-modus</p>
+            </div>
+        </div>
+        <button onclick="toggleOled()" class="px-3.5 py-2 rounded-full card text-xs font-bold active:scale-95 transition-transform flex items-center gap-1.5">
+            <span>🌙</span>
+            <span id="oled-text">OLED</span>
+        </button>
+    </header>
+
+    <main class="max-w-md mx-auto px-4 space-y-3.5">
+
+        <!-- ================= 1. NU / VANDAAG ================= -->
+        <section id="tab-now" class="space-y-3.5">
+
+            <!-- Positie & Kompas -->
+            <div class="card rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Positie & Kompas</div>
+                        <div id="pos-coords-text" class="text-sm font-bold tabular">52,2195° N, 5,8810° E</div>
+                        <div id="pos-source-text" class="text-[11px] text-muted">Gebied: Hoog Soeren (handmatig)</div>
+                    </div>
+                    <button onclick="checkLocationOnce()" class="px-3.5 py-2.5 rounded-xl bg-accent text-xs font-bold active:scale-95 transition-transform shrink-0">
+                        📍 Check locatie
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 items-center">
+                    <select id="area-select" onchange="selectVeluweArea(this.value)" class="rounded-xl p-2.5 text-xs font-semibold border border-gray-300 bg-white">
+                        <option value="hoogsoeren">Hoog Soeren</option>
+                        <option value="radiokootwijk">Radio Kootwijk</option>
+                        <option value="posbank">Posbank / Rheden</option>
+                        <option value="kroondomein">Kroondomein Het Loo</option>
+                        <option value="loenermark">Loenermark</option>
+                    </select>
+
+                    <div class="card-muted rounded-xl p-2.5 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <div id="compass-arrow" class="w-7 h-7 rounded-full card flex items-center justify-center text-accent font-extrabold text-sm transition-transform duration-150">↑</div>
+                            <div>
+                                <div id="compass-deg" class="text-xs font-extrabold tabular">--°</div>
+                                <div id="compass-dir" class="text-[10px] text-muted">Kompas</div>
+                            </div>
+                        </div>
+                        <button onclick="enableCompassPermission()" class="text-[10px] font-bold text-accent underline">Aan</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Weer & Daglicht -->
+            <div class="card rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span id="weather-emoji" class="text-2xl">🌲</span>
+                        <div>
+                            <div class="flex items-baseline gap-1.5">
+                                <span id="weather-temp" class="text-2xl font-extrabold tabular">--°</span>
+                                <span id="weather-feels" class="text-xs text-muted tabular">gevoel --°</span>
+                            </div>
+                            <div id="weather-meta" class="text-xs text-muted tabular">Wind -- km/u • Regen --%</div>
+                        </div>
+                    </div>
+                    <button onclick="fetchWeather(true)" class="px-3 py-2 rounded-xl card-muted text-xs font-bold text-accent active:scale-95">Ververs</button>
+                </div>
+
+                <div class="card-muted rounded-xl p-3 flex items-center justify-between text-xs">
+                    <div class="tabular">
+                        <span class="text-muted">🌅</span> <strong id="sunrise-text">--:--</strong>
+                        <span class="mx-1.5 text-muted">•</span>
+                        <span class="text-muted">🌇</span> <strong id="sunset-text">--:--</strong>
+                    </div>
+                    <span id="daylight-remaining" class="font-bold text-accent tabular">Daglicht --</span>
+                </div>
+            </div>
+
+            <!-- Snelle wandel-checks -->
+            <div class="grid grid-cols-2 gap-3">
+                <!-- Pauze / Bankje timer -->
+                <div class="card rounded-2xl p-3.5 space-y-2">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Pauze / Bankje</div>
+                    <div id="bench-timer" class="text-2xl font-extrabold tabular">00:00</div>
+                    <button id="btn-bench" onclick="toggleBenchTimer()" class="w-full py-2.5 rounded-xl bg-accent text-xs font-bold active:scale-95">Start pauze</button>
+                </div>
+
+                <!-- Water / Snack teller -->
+                <div class="card rounded-2xl p-3.5 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-muted">Water / Snack</span>
+                        <span id="snack-ago" class="text-[10px] text-muted tabular">--</span>
+                    </div>
+                    <div id="snack-count" class="text-2xl font-extrabold tabular">0×</div>
+                    <button onclick="logWaterSnack()" class="w-full py-2.5 rounded-xl card-muted text-xs font-bold text-accent active:scale-95">+ Slok / Snack</button>
+                </div>
+            </div>
+
+            <!-- Terug naar start (vastgezette startpin) -->
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Terug naar start</div>
+                        <div id="startpin-info" class="text-xs text-muted">Nog geen startpin vastgezet</div>
+                    </div>
+                    <button onclick="pinCurrentAsStart()" class="px-3.5 py-2.5 rounded-xl bg-accent text-xs font-bold active:scale-95">📌 Zet startpin</button>
+                </div>
+                <div id="startpin-guidance" class="hidden card-muted rounded-xl p-3 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div id="startpin-arrow" class="w-9 h-9 rounded-full bg-accent flex items-center justify-center text-base font-extrabold transition-transform">↑</div>
+                        <div>
+                            <div id="startpin-dist" class="text-sm font-extrabold tabular">-- m</div>
+                            <div id="startpin-bearing" class="text-[11px] text-muted tabular">Richting --°</div>
+                        </div>
+                    </div>
+                    <button onclick="clearStartPin()" class="text-xs font-semibold text-red-600">Wis</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= 2. VELUWE-GIDS ================= -->
+        <section id="tab-guide" class="hidden space-y-3.5">
+            <!-- Rustpunten & uitkijktorens -->
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-extrabold">Rustpunten & uitkijktorens</h2>
+                    <span class="text-[11px] text-muted">Offline afstand</span>
+                </div>
+                <div id="landmarks-list" class="space-y-2"></div>
+            </div>
+
+            <!-- Optionele opklapbare Leaflet-kaart -->
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-sm font-extrabold">Kaart even spieken</h2>
+                        <p class="text-[11px] text-muted">Standaard UIT (0 MB data). Alleen laden op verzoek.</p>
+                    </div>
+                    <button id="btn-buddy-map" onclick="toggleBuddyMap()" class="px-3.5 py-2 rounded-xl card-muted text-xs font-bold text-accent active:scale-95">Open kaart</button>
+                </div>
+                <div id="buddy-map-box" class="hidden space-y-2 pt-1">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="setBuddyLayer('topo')" id="buddy-layer-topo" class="py-1.5 rounded-lg text-xs font-bold bg-accent">OpenTopoMap</button>
+                        <button onclick="setBuddyLayer('osm')" id="buddy-layer-osm" class="py-1.5 rounded-lg text-xs font-semibold card-muted text-muted">OpenStreetMap</button>
+                    </div>
+                    <div class="rounded-xl overflow-hidden border border-gray-300 relative">
+                        <div id="buddy-leaflet-map"></div>
+                        <div id="buddy-map-loading" class="hidden absolute inset-0 bg-black/50 text-white text-xs font-semibold flex items-center justify-center z-20">Kaart laden...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Veldkaarten: Wild, Rustgebieden, Bomen & Paddenstoelen -->
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <h2 class="text-sm font-extrabold">Veluwe-veldkaarten</h2>
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button onclick="setGuideTab('wildlife')" id="gbtn-wildlife" class="py-2 rounded-xl text-xs font-bold bg-accent">🦌 Wild</button>
+                    <button onclick="setGuideTab('zones')" id="gbtn-zones" class="py-2 rounded-xl text-xs font-semibold card-muted text-muted">⚠️ Rust</button>
+                    <button onclick="setGuideTab('nature')" id="gbtn-nature" class="py-2 rounded-xl text-xs font-semibold card-muted text-muted">🍄 Bos</button>
+                </div>
+                <div id="guide-content" class="space-y-2 pt-1"></div>
+            </div>
+        </section>
+
+        <!-- ================= 3. CHECKLIST & NOTITIES ================= -->
+        <section id="tab-notes" class="hidden space-y-3.5">
+            <!-- Checklist -->
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-extrabold">Wandel-checklist</h2>
+                    <button onclick="resetChecklist()" class="text-xs font-bold text-accent underline">Reset</button>
+                </div>
+                <div id="checklist-items" class="space-y-2"></div>
+            </div>
+
+            <!-- Snelle notities -->
+            <div class="card rounded-2xl p-4 space-y-3">
+                <h2 class="text-sm font-extrabold">Snelle notities onderweg</h2>
+                <div class="flex flex-wrap gap-1.5">
+                    <button onclick="insertQuickTag('Mooie vennetjes')" class="px-2.5 py-1.5 rounded-lg card-muted text-xs font-semibold">+ Vennetjes</button>
+                    <button onclick="insertQuickTag('Bankje gezien')" class="px-2.5 py-1.5 rounded-lg card-muted text-xs font-semibold">+ Bankje</button>
+                    <button onclick="insertQuickTag('Wild gespot')" class="px-2.5 py-1.5 rounded-lg card-muted text-xs font-semibold">+ Wild</button>
+                </div>
+                <div class="flex gap-2">
+                    <input id="note-input" type="text" placeholder="Bijv. Mooie heide bij het pad..." class="flex-1 rounded-xl p-3 text-sm border border-gray-300 bg-white">
+                    <button onclick="addNote(false)" class="px-4 rounded-xl bg-accent text-sm font-bold active:scale-95">Bewaar</button>
+                </div>
+                <button onclick="addNote(true)" class="w-full py-2.5 rounded-xl card-muted text-xs font-bold text-accent active:scale-95">📍 Bewaar met huidige coördinaten</button>
+                <div id="notes-list" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- ================= 4. NOOD & TERUG ================= -->
+        <section id="tab-sos" class="hidden space-y-3.5">
+            <div class="card rounded-2xl p-4 space-y-3">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Waar ben ik?</div>
+                <div id="sos-coords" class="text-lg font-extrabold tabular">52.21950, 5.88100</div>
+                <p id="sos-area" class="text-xs text-muted">Hoog Soeren • Handmatige referentie</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="copyCoordinates()" class="py-3 rounded-xl bg-accent text-xs font-bold active:scale-95">📋 Kopieer coördinaten</button>
+                    <a id="sos-gmaps" href="https://maps.google.com/?q=52.2195,5.8810" target="_blank" rel="noopener" class="py-3 rounded-xl card-muted text-xs font-bold text-accent flex items-center justify-center active:scale-95">🗺️ Google Maps</a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="toggleFlashlight(true)" class="card rounded-2xl p-4 text-center space-y-1.5 active:scale-95">
+                    <div class="text-2xl">🔦</div>
+                    <div class="text-sm font-extrabold">Zaklamp</div>
+                    <div class="text-[11px] text-muted">Volledig wit scherm</div>
+                </button>
+                <button onclick="playWhistle()" class="card rounded-2xl p-4 text-center space-y-1.5 active:scale-95">
+                    <div class="text-2xl">📣</div>
+                    <div class="text-sm font-extrabold">Fluitje / Signaal</div>
+                    <div class="text-[11px] text-muted">Korte Web Audio toon</div>
+                </button>
+            </div>
+
+            <div class="card rounded-2xl p-4 space-y-2.5">
+                <h2 class="text-sm font-extrabold">Belangrijke nummers (NL)</h2>
+                <a href="tel:112" class="block card-muted rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-extrabold text-red-600">112 — Spoed & Nood</div>
+                        <div class="text-xs text-muted">Let op: noem paaltjesnummer of coördinaten</div>
+                    </div>
+                    <span class="text-sm font-bold">Bel</span>
+                </a>
+                <a href="tel:09000904" class="block card-muted rounded-xl p-3.5 flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-extrabold">0900-0904 — Geen spoed politie</div>
+                        <div class="text-xs text-muted">Ook voor verdachte situaties in het bos</div>
+                    </div>
+                    <span class="text-sm font-bold">Bel</span>
+                </a>
+                <div class="card-muted rounded-xl p-3.5">
+                    <div class="text-sm font-extrabold">Boswachterij / Staatsbosbeheer</div>
+                    <div class="text-xs text-muted">Veluwe info & meldingen via staatsbosbeheer.nl of lokale boswachterij.</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Zaklamp overlay -->
+    <div id="flashlight-overlay" onclick="toggleFlashlight(false)" class="hidden fixed inset-0 z-50 bg-white text-black flex flex-col items-center justify-center p-6 text-center">
+        <div class="text-4xl mb-3">🔦</div>
+        <div class="text-xl font-extrabold">Zaklamp actief</div>
+        <p class="text-sm mt-2 opacity-75">Tik ergens op het scherm om te sluiten.</p>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-forest-900 text-white text-xs font-semibold shadow-lg pointer-events-none"></div>
+
+    <!-- Bottom Nav -->
+    <nav class="nav-bar fixed bottom-0 left-0 right-0 z-40">
+        <div class="max-w-md mx-auto grid grid-cols-4 h-16">
+            <button onclick="switchTab('now')" id="nav-now" class="flex flex-col items-center justify-center gap-0.5 text-accent font-bold">
+                <span class="text-base leading-none">🧭</span>
+                <span class="text-[10px]">Nu</span>
+            </button>
+            <button onclick="switchTab('guide')" id="nav-guide" class="flex flex-col items-center justify-center gap-0.5 text-muted">
+                <span class="text-base leading-none">🌲</span>
+                <span class="text-[10px]">Gids</span>
+            </button>
+            <button onclick="switchTab('notes')" id="nav-notes" class="flex flex-col items-center justify-center gap-0.5 text-muted">
+                <span class="text-base leading-none">✅</span>
+                <span class="text-[10px]">Lijst</span>
+            </button>
+            <button onclick="switchTab('sos')" id="nav-sos" class="flex flex-col items-center justify-center gap-0.5 text-muted">
+                <span class="text-base leading-none">🆘</span>
+                <span class="text-[10px]">Nood</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        /* =====================================================================
+           DATA & STATE (100% LOKAAL, GEEN CONTINUE GPS-TRACKING)
+           ===================================================================== */
+        const KEYS = {
+            oled: 'veluwebuddy_oled',
+            area: 'veluwebuddy_area',
+            startPin: 'veluwebuddy_startpin',
+            checklist: 'veluwebuddy_checklist',
+            notes: 'veluwebuddy_notes',
+            snacks: 'veluwebuddy_snacks'
+        };
+
+        const VELUWE_AREAS = {
+            hoogsoeren: { name: 'Hoog Soeren', lat: 52.2195, lon: 5.8810 },
+            radiokootwijk: { name: 'Radio Kootwijk', lat: 52.1753, lon: 5.8339 },
+            posbank: { name: 'Posbank / Rheden', lat: 52.0458, lon: 6.0267 },
+            kroondomein: { name: 'Kroondomein Het Loo', lat: 52.2560, lon: 5.8220 },
+            loenermark: { name: 'Loenermark', lat: 52.1180, lon: 6.0080 }
+        };
+
+        const LANDMARKS = [
+            { name: 'Uitkijktoren De Koepel', type: 'Uitkijktoren', lat: 52.1268, lon: 6.0045 },
+            { name: 'Zandverstuiving Radio Kootwijk', type: 'Rustpunt', lat: 52.1753, lon: 5.8339 },
+            { name: 'Posbank Paviljoen', type: 'Horeca / Rust', lat: 52.0458, lon: 6.0267 },
+            { name: 'Hoog Soeren Bosrand', type: 'Start / Bankjes', lat: 52.2195, lon: 5.8810 },
+            { name: 'Echoput (Assel)', type: 'Bezienswaardigheid', lat: 52.2030, lon: 5.8540 }
+        ];
+
+        const DEFAULT_CHECKLIST = [
+            { id: 'water', label: 'Waterfles / thermos', done: false },
+            { id: 'layers', label: 'Warme laagjes / muts', done: false },
+            { id: 'rain', label: 'Regenjas', done: false },
+            { id: 'plasters', label: 'Pleisters / blarenpleisters', done: false },
+            { id: 'powerbank', label: 'Powerbank & kabel', done: false },
+            { id: 'cash', label: 'Contant / pinpas', done: false }
+        ];
+
+        const GUIDE_CARDS = {
+            wildlife: [
+                { title: 'Edelhert', text: 'Grootste landzoogdier van NL. Let op hoefafdrukken en in de herfst (sept–okt) op de bronst.' },
+                { title: 'Wild zwijn', text: 'Wroetplekken in mos en zand. Houd afstand, zeker met biggen in het voorjaar.' },
+                { title: 'Ree', text: 'Vaak in de schemering aan bosranden; kenmerkende witte spiegel bij wegspringen.' },
+                { title: 'Schotse hooglander', text: 'Blijf minimaal 25 meter afstand en laat honden (indien toegestaan) kort aangelijnd.' }
+            ],
+            zones: [
+                { title: 'Bronst- & rustgebieden', text: 'Veel delen van Kroondomein en de Veluwe zijn seizoensgebonden gesloten voor rust van het wild.' },
+                { title: 'Padplicht', text: 'Blijf op de aangegeven paden; zo verstoor je geen broedvogels of legerplaatsen.' }
+            ],
+            nature: [
+                { title: 'Dennen & beuken', text: 'Naaldbos geeft luwte bij wind; beukenlanen zijn herkenbaar aan gladde grijze bast.' },
+                { title: 'Paddenstoelen', text: 'Kijken en fotograferen mag, plukken is op veel plekken verboden; eet nooit onbekende soorten.' }
+            ]
+        };
+
+        let state = {
+            pos: { lat: 52.2195, lon: 5.8810, source: 'Handmatig', area: 'Hoog Soeren' },
+            heading: null,
+            startPin: null,
+            benchSeconds: 0,
+            benchRunning: false,
+            benchInterval: null,
+            snacks: { count: 0, lastTime: null },
+            checklist: [],
+            notes: [],
+            sunsetTs: null,
+            sunriseTs: null,
+            guideTab: 'wildlife',
+            mapOpen: false,
+            mapLayer: 'topo',
+            leafletReady: false,
+            map: null,
+            tileLayer: null
+        };
+
+        window.onload = function () {
+            if (localStorage.getItem(KEYS.oled) === '1') {
+                document.body.classList.replace('theme-nature', 'theme-oled');
+                document.getElementById('oled-text').textContent = 'OLED Aan';
+            }
+            const savedArea = localStorage.getItem(KEYS.area) || 'hoogsoeren';
+            document.getElementById('area-select').value = savedArea;
+            selectVeluweArea(savedArea, false);
+
+            try { state.startPin = JSON.parse(localStorage.getItem(KEYS.startPin)); } catch (e) {}
+            try { state.snacks = JSON.parse(localStorage.getItem(KEYS.snacks)) || state.snacks; } catch (e) {}
+            try { state.checklist = JSON.parse(localStorage.getItem(KEYS.checklist)) || DEFAULT_CHECKLIST; } catch (e) { state.checklist = DEFAULT_CHECKLIST; }
+            try { state.notes = JSON.parse(localStorage.getItem(KEYS.notes)) || []; } catch (e) {}
+
+            renderSnacks();
+            renderStartPin();
+            renderLandmarks();
+            setGuideTab('wildlife');
+            renderChecklist();
+            renderNotes();
+            fetchWeather(false);
+
+            setInterval(() => {
+                updateDaylightRemaining();
+                renderSnacks();
+            }, 30000);
+        };
+
+        /* =====================================================================
+           TEMA & NAVIGATIE
+           ===================================================================== */
+        function toggleOled() {
+            const isOled = document.body.classList.contains('theme-oled');
+            document.body.classList.toggle('theme-oled', !isOled);
+            document.body.classList.toggle('theme-nature', isOled);
+            localStorage.setItem(KEYS.oled, !isOled ? '1' : '0');
+            document.getElementById('oled-text').textContent = !isOled ? 'OLED Aan' : 'OLED';
+        }
+
+        function switchTab(tab) {
+            ['now', 'guide', 'notes', 'sos'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+                const nav = document.getElementById(`nav-${t}`);
+                nav.classList.toggle('text-accent', t === tab);
+                nav.classList.toggle('font-bold', t === tab);
+                nav.classList.toggle('text-muted', t !== tab);
+            });
+            if (tab === 'guide') renderLandmarks();
+            if (tab === 'sos') updateSosView();
+        }
+
+        /* =====================================================================
+           POSITIE (EENMALIG) & KOMPAS
+           ===================================================================== */
+        function selectVeluweArea(key, refresh = true) {
+            const area = VELUWE_AREAS[key] || VELUWE_AREAS.hoogsoeren;
+            localStorage.setItem(KEYS.area, key);
+            state.pos = { lat: area.lat, lon: area.lon, source: 'Handmatig', area: area.name };
+            updatePositionUI();
+            if (refresh) fetchWeather(false);
+        }
+
+        function checkLocationOnce() {
+            if (!navigator.geolocation) {
+                showToast('Geen GPS in deze browser');
+                return;
+            }
+            showToast('Eenmalige locatiecheck...');
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    state.pos = {
+                        lat: pos.coords.latitude,
+                        lon: pos.coords.longitude,
+                        source: `GPS ±${Math.round(pos.coords.accuracy || 0)}m`,
+                        area: 'Actuele check'
+                    };
+                    updatePositionUI();
+                    fetchWeather(false);
+                    showToast('Locatie bijgewerkt');
+                },
+                () => showToast('Kon locatie niet ophalen'),
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+            );
+        }
+
+        function updatePositionUI() {
+            const { lat, lon, source, area } = state.pos;
+            document.getElementById('header-area-label').textContent = `${area} • 0 MB track-modus`;
+            document.getElementById('pos-coords-text').textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+            document.getElementById('pos-source-text').textContent = `Gebied: ${area} (${source})`;
+            renderLandmarks();
+            renderStartPin();
+            updateSosView();
+        }
+
+        function enableCompassPermission() {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission().then(res => {
+                    if (res === 'granted') attachCompass();
+                    else showToast('Kompas geweigerd');
+                }).catch(() => showToast('Kompas niet beschikbaar'));
+            } else {
+                attachCompass();
+            }
+        }
+
+        function attachCompass() {
+            window.addEventListener('deviceorientation', (e) => {
+                const heading = typeof e.webkitCompassHeading === 'number'
+                    ? e.webkitCompassHeading
+                    : (e.absolute && typeof e.alpha === 'number' ? (360 - e.alpha) % 360 : null);
+                if (heading === null) return;
+                state.heading = Math.round(heading);
+                const dirs = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'];
+                const dir = dirs[Math.round(state.heading / 45) % 8];
+                document.getElementById('compass-deg').textContent = `${state.heading}°`;
+                document.getElementById('compass-dir').textContent = dir;
+                document.getElementById('compass-arrow').style.transform = `rotate(${state.heading}deg)`;
+                renderStartPin();
+            }, true);
+            showToast('Kompas actief');
+        }
+
+        /* =====================================================================
+           WEER & DAGLICHT (OPEN-METEO)
+           ===================================================================== */
+        async function fetchWeather(notify) {
+            try {
+                const { lat, lon } = state.pos;
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m,apparent_temperature,wind_speed_10m,precipitation_probability,weather_code&daily=sunrise,sunset&timezone=Europe%2FAmsterdam&forecast_days=1`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error();
+                const data = await res.json();
+                const c = data.current;
+                const d = data.daily;
+
+                document.getElementById('weather-temp').textContent = `${Math.round(c.temperature_2m)}°`;
+                document.getElementById('weather-feels').textContent = `gevoel ${Math.round(c.apparent_temperature)}°`;
+                document.getElementById('weather-meta').textContent = `Wind ${Math.round(c.wind_speed_10m)} km/u • Regen ${c.precipitation_probability ?? 0}%`;
+                document.getElementById('weather-emoji').textContent = weatherEmoji(c.weather_code);
+
+                if (d && d.sunrise && d.sunset) {
+                    state.sunriseTs = new Date(d.sunrise[0]).getTime();
+                    state.sunsetTs = new Date(d.sunset[0]).getTime();
+                    document.getElementById('sunrise-text').textContent = new Date(state.sunriseTs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+                    document.getElementById('sunset-text').textContent = new Date(state.sunsetTs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+                    updateDaylightRemaining();
+                }
+                if (notify) showToast('Weer bijgewerkt');
+            } catch (e) {
+                if (notify) showToast('Geen verbinding voor weer');
+            }
+        }
+
+        function weatherEmoji(code) {
+            if (code === 0) return '☀️';
+            if (code <= 3) return '⛅';
+            if (code <= 48) return '🌫️';
+            if (code <= 67) return '🌧️';
+            return '🌦️';
+        }
+
+        function updateDaylightRemaining() {
+            const el = document.getElementById('daylight-remaining');
+            if (!state.sunsetTs) return;
+            const diffMin = Math.round((state.sunsetTs - Date.now()) / 60000);
+            if (diffMin <= 0) {
+                el.textContent = 'Donker / Schemer';
+            } else if (diffMin <= 60) {
+                el.textContent = `⚠️ Nog ${diffMin} min licht`;
+            } else {
+                const h = Math.floor(diffMin / 60);
+                const m = diffMin % 60;
+                el.textContent = `Nog ${h}u ${m}m licht`;
+            }
+        }
+
+        /* =====================================================================
+           SNELLE CHECKS & STARTPIN
+           ===================================================================== */
+        function toggleBenchTimer() {
+            const btn = document.getElementById('btn-bench');
+            if (state.benchRunning) {
+                clearInterval(state.benchInterval);
+                state.benchRunning = false;
+                btn.textContent = 'Start pauze';
+            } else {
+                state.benchRunning = true;
+                btn.textContent = 'Stop pauze';
+                state.benchInterval = setInterval(() => {
+                    state.benchSeconds++;
+                    const m = String(Math.floor(state.benchSeconds / 60)).padStart(2, '0');
+                    const s = String(state.benchSeconds % 60).padStart(2, '0');
+                    document.getElementById('bench-timer').textContent = `${m}:${s}`;
+                }, 1000);
+            }
+        }
+
+        function logWaterSnack() {
+            state.snacks.count++;
+            state.snacks.lastTime = Date.now();
+            localStorage.setItem(KEYS.snacks, JSON.stringify(state.snacks));
+            renderSnacks();
+            showToast('Genoteerd');
+        }
+
+        function renderSnacks() {
+            document.getElementById('snack-count').textContent = `${state.snacks.count}×`;
+            if (!state.snacks.lastTime) {
+                document.getElementById('snack-ago').textContent = '--';
+                return;
+            }
+            const min = Math.max(0, Math.round((Date.now() - state.snacks.lastTime) / 60000));
+            document.getElementById('snack-ago').textContent = min === 0 ? 'nu' : `${min}m geleden`;
+        }
+
+        function pinCurrentAsStart() {
+            state.startPin = { lat: state.pos.lat, lon: state.pos.lon, label: state.pos.area };
+            localStorage.setItem(KEYS.startPin, JSON.stringify(state.startPin));
+            renderStartPin();
+            showToast('Startpin vastgezet');
+        }
+
+        function clearStartPin() {
+            state.startPin = null;
+            localStorage.removeItem(KEYS.startPin);
+            renderStartPin();
+        }
+
+        function renderStartPin() {
+            const box = document.getElementById('startpin-guidance');
+            const info = document.getElementById('startpin-info');
+            if (!state.startPin) {
+                box.classList.add('hidden');
+                info.textContent = 'Nog geen startpin vastgezet';
+                return;
+            }
+            info.textContent = `Pin: ${state.startPin.label} (${state.startPin.lat.toFixed(4)}, ${state.startPin.lon.toFixed(4)})`;
+            box.classList.remove('hidden');
+
+            const dist = haversineM(state.pos.lat, state.pos.lon, state.startPin.lat, state.startPin.lon);
+            const bearing = bearingDeg(state.pos.lat, state.pos.lon, state.startPin.lat, state.startPin.lon);
+            document.getElementById('startpin-dist').textContent = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${Math.round(dist)} m`;
+            document.getElementById('startpin-bearing').textContent = `Richting ${Math.round(bearing)}°`;
+
+            const rel = state.heading !== null ? (bearing - state.heading + 360) % 360 : bearing;
+            document.getElementById('startpin-arrow').style.transform = `rotate(${rel}deg)`;
+        }
+
+        /* =====================================================================
+           VELUWE-GIDS & OPTIONELE KAART
+           ===================================================================== */
+        function renderLandmarks() {
+            const items = LANDMARKS.map(l => {
+                const d = haversineM(state.pos.lat, state.pos.lon, l.lat, l.lon);
+                const label = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
+                return `
+                    <div class="card-muted rounded-xl p-3 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">${l.name}</div>
+                            <div class="text-[11px] text-muted">${l.type}</div>
+                        </div>
+                        <span class="text-xs font-extrabold text-accent tabular">${label}</span>
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('landmarks-list').innerHTML = items;
+        }
+
+        function setGuideTab(tab) {
+            state.guideTab = tab;
+            ['wildlife', 'zones', 'nature'].forEach(t => {
+                const btn = document.getElementById(`gbtn-${t}`);
+                btn.className = t === tab
+                    ? 'py-2 rounded-xl text-xs font-bold bg-accent'
+                    : 'py-2 rounded-xl text-xs font-semibold card-muted text-muted';
+            });
+            document.getElementById('guide-content').innerHTML = GUIDE_CARDS[tab].map(c => `
+                <div class="card-muted rounded-xl p-3">
+                    <div class="text-xs font-bold">${c.title}</div>
+                    <p class="text-xs text-muted mt-0.5 leading-relaxed">${c.text}</p>
+                </div>
+            `).join('');
+        }
+
+        function toggleBuddyMap() {
+            state.mapOpen = !state.mapOpen;
+            const box = document.getElementById('buddy-map-box');
+            const btn = document.getElementById('btn-buddy-map');
+            if (!state.mapOpen) {
+                box.classList.add('hidden');
+                btn.textContent = 'Open kaart';
+                return;
+            }
+            box.classList.remove('hidden');
+            btn.textContent = 'Sluit kaart';
+
+            if (state.leafletReady) {
+                setTimeout(() => state.map && state.map.invalidateSize(), 100);
+                return;
+            }
+            document.getElementById('buddy-map-loading').classList.remove('hidden');
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(css);
+
+            const s = document.createElement('script');
+            s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            s.onload = () => {
+                state.leafletReady = true;
+                document.getElementById('buddy-map-loading').classList.add('hidden');
+                state.map = L.map('buddy-leaflet-map').setView([state.pos.lat, state.pos.lon], 13);
+                setBuddyLayer(state.mapLayer);
+                L.circleMarker([state.pos.lat, state.pos.lon], { radius: 7, color: '#1b3a2b', fillOpacity: 0.9 }).addTo(state.map);
+            };
+            document.head.appendChild(s);
+        }
+
+        function setBuddyLayer(key) {
+            state.mapLayer = key;
+            document.getElementById('buddy-layer-topo').className = key === 'topo' ? 'py-1.5 rounded-lg text-xs font-bold bg-accent' : 'py-1.5 rounded-lg text-xs font-semibold card-muted text-muted';
+            document.getElementById('buddy-layer-osm').className = key === 'osm' ? 'py-1.5 rounded-lg text-xs font-bold bg-accent' : 'py-1.5 rounded-lg text-xs font-semibold card-muted text-muted';
+            if (!state.map) return;
+            if (state.tileLayer) state.map.removeLayer(state.tileLayer);
+            const url = key === 'topo'
+                ? 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png'
+                : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+            state.tileLayer = L.tileLayer(url, { maxZoom: 17, attribution: '&copy; OSM/Topo' }).addTo(state.map);
+        }
+
+        /* =====================================================================
+           CHECKLIST & NOTITIES
+           ===================================================================== */
+        function renderChecklist() {
+            document.getElementById('checklist-items').innerHTML = state.checklist.map((item, i) => `
+                <button onclick="toggleCheck(${i})" class="w-full card-muted rounded-xl p-3 flex items-center justify-between text-left active:scale-[0.99]">
+                    <span class="text-sm font-semibold ${item.done ? 'line-through opacity-60' : ''}">${item.label}</span>
+                    <span class="text-base">${item.done ? '✅' : '⬜'}</span>
+                </button>
+            `).join('');
+        }
+
+        function toggleCheck(i) {
+            state.checklist[i].done = !state.checklist[i].done;
+            localStorage.setItem(KEYS.checklist, JSON.stringify(state.checklist));
+            renderChecklist();
+        }
+
+        function resetChecklist() {
+            state.checklist = DEFAULT_CHECKLIST.map(x => ({ ...x, done: false }));
+            localStorage.setItem(KEYS.checklist, JSON.stringify(state.checklist));
+            renderChecklist();
+            showToast('Checklist gereset');
+        }
+
+        function insertQuickTag(tag) {
+            const el = document.getElementById('note-input');
+            el.value = el.value ? `${el.value} • ${tag}` : tag;
+            el.focus();
+        }
+
+        function addNote(withCoords) {
+            const el = document.getElementById('note-input');
+            const text = el.value.trim();
+            if (!text) return;
+            state.notes.unshift({
+                id: Date.now(),
+                text,
+                time: new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }),
+                coords: withCoords ? `${state.pos.lat.toFixed(4)}, ${state.pos.lon.toFixed(4)}` : null
+            });
+            localStorage.setItem(KEYS.notes, JSON.stringify(state.notes));
+            el.value = '';
+            renderNotes();
+            showToast('Notitie bewaard');
+        }
+
+        function renderNotes() {
+            const box = document.getElementById('notes-list');
+            if (!state.notes.length) {
+                box.innerHTML = '<p class="text-xs text-muted text-center py-2">Nog geen notities.</p>';
+                return;
+            }
+            box.innerHTML = state.notes.map(n => `
+                <div class="card-muted rounded-xl p-3 flex items-start justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-bold">${escapeHtml(n.text)}</div>
+                        <div class="text-[10px] text-muted tabular">${n.time}${n.coords ? ` • 📍 ${n.coords}` : ''}</div>
+                    </div>
+                    <button onclick="shareNote(${n.id})" class="px-2.5 py-1.5 rounded-lg card text-[11px] font-bold text-accent shrink-0">Deel</button>
+                </div>
+            `).join('');
+        }
+
+        function shareNote(id) {
+            const n = state.notes.find(x => x.id === id);
+            if (!n) return;
+            const msg = `VeluweBuddy (${n.time}): ${n.text}${n.coords ? ` [${n.coords}]` : ''}`;
+            if (navigator.share) {
+                navigator.share({ text: msg }).catch(() => {});
+            } else {
+                copyText(msg, 'Notitie gekopieerd');
+            }
+        }
+
+        /* =====================================================================
+           NOOD, ZAKLAMP & FLUITJE
+           ===================================================================== */
+        function updateSosView() {
+            const { lat, lon, area, source } = state.pos;
+            document.getElementById('sos-coords').textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+            document.getElementById('sos-area').textContent = `${area} • ${source}`;
+            document.getElementById('sos-gmaps').href = `https://maps.google.com/?q=${lat.toFixed(5)},${lon.toFixed(5)}`;
+        }
+
+        function copyCoordinates() {
+            const { lat, lon } = state.pos;
+            copyText(`${lat.toFixed(5)}, ${lon.toFixed(5)}`, 'Coördinaten gekopieerd');
+        }
+
+        function toggleFlashlight(show) {
+            document.getElementById('flashlight-overlay').classList.toggle('hidden', !show);
+        }
+
+        function playWhistle() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(2850, ctx.currentTime);
+                gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.45);
+                showToast('Signaaltoon gespeeld');
+            } catch (e) {
+                showToast('Audio niet beschikbaar');
+            }
+        }
+
+        /* =====================================================================
+           HELPERS
+           ===================================================================== */
+        function haversineM(lat1, lon1, lat2, lon2) {
+            const R = 6371000;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function bearingDeg(lat1, lon1, lat2, lon2) {
+            const φ1 = lat1 * Math.PI / 180, φ2 = lat2 * Math.PI / 180;
+            const Δλ = (lon2 - lon1) * Math.PI / 180;
+            const y = Math.sin(Δλ) * Math.cos(φ2);
+            const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+            return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+        }
+
+        function copyText(text, msg) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast(msg);
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        }
+
+        let toastT;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastT);
+            toastT = setTimeout(() => el.classList.add('hidden'), 2000);
+        }
+    </script>
+</body>
+</html>
