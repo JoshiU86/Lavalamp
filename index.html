@@ -37,10 +37,20 @@ async function get(u) {
     return await r.json();
   } finally { clearTimeout(t); }
 }
+const cache = new Map();
+async function getCached([u, maxAge]) {
+  const hit = cache.get(u);
+  if (hit && Date.now() - hit.at < maxAge) return hit.json;
+  const json = await get(u);
+  cache.set(u, { at: Date.now(), json });
+  return json;
+}
 async function load([no, , sources]) {
   const results = await Promise.all(sources.map(async ([path, comp]) => {
     try {
-      const list = parse(await get(url(path)), path, comp);
+      const days = await Promise.all(urls(path).map(getCached));
+      const events = new Map(days.flatMap(d => d?.events || []).map(e => [e.id ?? e, e])); // ontdubbeld op id
+      const list = parse({ events: [...events.values()] }, path, comp);
       health.set(path, list.length ? `OK ${list.length}` : 'OK LEEG');
       // Lang niet ververst: stil opnieuw beginnen in plaats van oud nieuws melden.
       if (Date.now() - fresh.get(path) > 6e5) for (const id of seen.keys()) if (id.startsWith(`${path}:`)) seen.delete(id);
@@ -95,12 +105,12 @@ function build() {
     const items = (live.length ? live : next).map(row);
     const stale = mine.some(n => data.get(n)?.failed);
     if (!items.length && mine.some(n => !data.has(n))) items.push({ l: 'LADEN...' });
-    else if (!items.length && stale) items.push({ l: 'GEEN VERBINDING' });
+    else if (!items.length && stale) items.push({ l: 'GEEN DATA, ZIE 699' });
     return [live.length ? 'LIVE' : 'STRAKS', items, stale];
   }
   const s = SPORTS.find(x => x[0] === page), d = data.get(page);
   const items = d ? d.list.map(row) : [{ l: 'LADEN...' }];
-  if (d?.failed && !items.length) items.push({ l: 'GEEN VERBINDING' });
+  if (d?.failed && !items.length) items.push({ l: 'GEEN DATA, ZIE 699' });
   return [s[1], items, d?.failed];
 }
 function text(s, x, y, color) {

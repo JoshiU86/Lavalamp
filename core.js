@@ -14,10 +14,14 @@ const SPORTS = [
   [660, 'RUGBY', [['rugby/180659', '6 NAT'], ['rugby/270557', 'URC']]],
   [662, 'UFC', [['mma/ufc', 'UFC']]]
 ];
-const url = (path, now = Date.now()) => {
-  const day = n => new Date(now + n * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
-  const range = /^(soccer|basketball|hockey|baseball|football)\//.test(path) ? `?limit=200&dates=${day(-1)}-${day(3)}` : '';
-  return `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard${range}`;
+// ESPN weigert datumreeksen (HTTP 400), dus één verzoek per dag. Geeft [url, maximale leeftijd in ms].
+const urls = (path, now = Date.now()) => {
+  const base = `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard`;
+  if (!/^(soccer|basketball|hockey|baseball|football)\//.test(path)) return [[base, 0]];
+  return [-1, 0, 1, 2, 3].map(n => {
+    const day = new Date(now + n * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+    return [`${base}?limit=200&dates=${day}`, n > 0 ? 18e5 : 0]; // komende dagen: 30 min bewaren
+  });
 };
 const name = x => x?.team?.abbreviation || x?.athlete?.shortName || x?.roster?.shortDisplayName || '?';
 const score = x => String(x?.score?.displayValue ?? x?.score ?? (x?.linescores ? x.linescores.map(v => v.value).join(' ') : ''));
@@ -66,4 +70,4 @@ function detect(seen, m) {
   return /soccer|hockey/.test(m.path) ? 'GOAL!' : /baseball/.test(m.path) ? 'RUN!' : 'SCORE!';
 }
 const errorText = e => e?.status ? `HTTP ${e.status}` : e?.name === 'AbortError' ? 'TE TRAAG' : 'GEBLOKKEERD';
-if (typeof module !== 'undefined') module.exports = { SPORTS, url, parse, detect, errorText };
+if (typeof module !== 'undefined') module.exports = { SPORTS, urls, parse, detect, errorText };

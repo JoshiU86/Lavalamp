@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const { parse, detect, errorText } = require('./core.js');
+const { urls, parse, detect, errorText } = require('./core.js');
 const game = (o = {}) => ({ id: '1', path: 'soccer/ned.1', h: 'AJA', a: 'PSV', hs: '0', as: '0', st: 'in', off: '', ...o });
 const run = (...states) => { const seen = new Map(); return states.map(s => detect(seen, game(s))); };
 test('goal één keer, ook bij herhaald ophalen', () => assert.deepEqual(run({}, { hs: '1' }, { hs: '1' }), ['', 'GOAL!', '']));
@@ -21,4 +21,9 @@ test('doelpunt naar andere ploeg is een correctie', () => assert.equal(run({ hs:
 test('regenpauze is vertraging', () => {
   const events = [{ competitions: [{ status: { type: { name: 'STATUS_RAIN_DELAY' } }, competitors: [{}, {}] }] }];
   assert.equal(parse({ events }, 'baseball/mlb', 'MLB')[0].off, 'VERTRAAGD');
+});
+test('geen datumreeksen richting ESPN', () => {
+  const list = urls('soccer/ned.1', Date.parse('2026-12-31T12:00Z')).map(([u]) => u.split('dates=')[1]);
+  assert.deepEqual(list, ['20261230', '20261231', '20270101', '20270102', '20270103']);
+  assert.equal(urls('racing/f1').length, 1);
 });
