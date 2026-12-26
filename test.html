@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESPN-test</title></head>
+<body style="font:16px system-ui;padding:12px">
+<h1>ESPN-test</h1><p>Wacht tot er vijf regels staan en maak een screenshot.</p><pre id="o" style="white-space:pre-wrap"></pre>
+<script>
+const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const path = '/apis/site/v2/sports/soccer/eng.1/scoreboard';
+const tests = [
+  ['A site.api zonder datum', `https://site.api.espn.com${path}`],
+  ['B site.api met datum', `https://site.api.espn.com${path}?dates=${d}`],
+  ['C site.web.api zonder datum', `https://site.web.api.espn.com${path}`],
+  ['D site.web.api met datum', `https://site.web.api.espn.com${path}?dates=${d}`],
+  ['E cdn.espn.com', 'https://cdn.espn.com/core/soccer/scoreboard?xhr=1&league=eng.1']
+];
+(async () => {
+  for (const [label, u] of tests) {
+    let result;
+    try {
+      const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      result = r.ok ? `WERKT (${(await r.text()).length} tekens)` : `HTTP ${r.status}`;
+    } catch (e) { result = `MISLUKT (${e.name})`; }
+    document.getElementById('o').textContent += `${label}: ${result}\n`;
+  }
+})();
+</script></body></html>
